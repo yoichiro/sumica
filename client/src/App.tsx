@@ -42,6 +42,12 @@ import { composePositivePrompt } from './utils/promptComposition';
 import { resolveLightboxKey } from './components/lightboxKeyboard';
 import { nextSlideshowIndex } from './components/slideshowStep';
 import { formatDownloadFilename, downloadImage } from './utils/download';
+import {
+  loadExcludedBatchModels,
+  mergeExcludedBatchModels,
+  resolveBatchModelSelection,
+  saveExcludedBatchModels,
+} from './utils/batchModelSelection';
 import { flushSync } from 'react-dom';
 import {
   getNotificationSupport,
@@ -1150,10 +1156,16 @@ function App() {
   const [selectedSd15BatchRatios, setSelectedSd15BatchRatios] = useState<Set<Sd15Ratio>>(new Set(SD15_PRESETS.map(p => p.ratio)));
   const [selectedSd15BatchOrientations, setSelectedSd15BatchOrientations] = useState<Set<'landscape' | 'portrait'>>(new Set(['landscape', 'portrait']));
   const [selectedSd15BatchSizes, setSelectedSd15BatchSizes] = useState<Set<SdxlSize>>(new Set(SDXL_SIZES));
-  // Models picked for model-cycling batch. Reset to "all selected" each time the
-  // modal opens (via openBatchModal) so the default is always the full available
-  // list — the user opts OUT of specific models for that one batch.
+  // Models picked for model-cycling batch. Seeded each time the modal opens (via
+  // openBatchModal) from the in-scope models minus the ones the user deselected
+  // last time; those opt-outs are persisted to localStorage so the previous
+  // selection survives both re-opening the modal and reloading the page.
   const [selectedBatchModels, setSelectedBatchModels] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!showBatchModal) return;
+    const available = sdModels.filter((m) => m.type === modelTypeFilter).map((m) => m.title);
+    saveExcludedBatchModels(mergeExcludedBatchModels(loadExcludedBatchModels(), available, selectedBatchModels));
+  }, [showBatchModal, selectedBatchModels, sdModels, modelTypeFilter]);
 
   // Open/close the batch modal wrapped in a View Transition so the modal
   // appears to expand out of the "まとめて生成" button (and shrinks back into
@@ -1162,7 +1174,10 @@ function App() {
   // at any given snapshot moment, which is why ControlPanel takes
   // `batchModalOpen` and switches the name off while the modal is up.
   const openBatchModal = () => {
-    setSelectedBatchModels(new Set(sdModels.filter((m) => m.type === modelTypeFilter).map((m) => m.title)));
+    setSelectedBatchModels(resolveBatchModelSelection(
+      sdModels.filter((m) => m.type === modelTypeFilter).map((m) => m.title),
+      loadExcludedBatchModels(),
+    ));
     const start = (document as DocumentWithViewTransition).startViewTransition;
     if (!start) {
       setShowBatchModal(true);
