@@ -15,7 +15,11 @@
 
 ## Status
 
-承認済み — [[adr-0012-remove-batch-size-combination-cap]] により Decision 節の「サイズ組み合わせは最大 16 通りに制限」記述は撤廃されました。ジョブ配列を組み立てる基本設計・逐次ループ・進捗表示・共通ヘルパの構造は本 ADR のまま生きており、変更は「上限ガードの有無」に限定されます。
+承認済み — 以下の後続 ADR により Decision 節の一部が部分的に変更されていますが、ジョブ配列を組み立てる基本設計・逐次ループ・進捗表示・共通ヘルパの構造は本 ADR のまま生きています。
+
+- [[adr-0012-remove-batch-size-combination-cap]] により「サイズ組み合わせは最大 16 通りに制限」の上限ガードは撤廃されました。
+- [[adr-0063-batch-generation-cross-product-conditions]] により、枚数・サイズ・モデルの 3 モードは排他的な切り替えから直積による同時組み合わせ可能へ拡張されました。
+- [[adr-0065-batch-model-selection-exclusion-persistence]] により、モデル選択 UI の「モーダルを開くたびに全選択にリセット」する挙動は `localStorage` への除外モデル集合の永続化へ変更されました。
 
 ## Consequences
 
