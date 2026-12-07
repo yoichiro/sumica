@@ -143,7 +143,7 @@ export function AppHeader({ user, cloudActive, health, healthChecking, onSignInE
           <div style={{ width: '2px', height: '12px', background: 'var(--panel-border)' }}></div>
 
           {/* LM Studio Status (live health check). Model name is intentionally
-              not surfaced here — the header row has three services now, so a
+              not surfaced here — the header row has four services now, so a
               per-service detail line would blow out the horizontal budget. */}
           <ServiceStatusBadge
             label={t.header.lmStudioLabel}

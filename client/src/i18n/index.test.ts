@@ -88,5 +88,8 @@ describe('loraTrain dictionary', () => {
     expect(en.loraTrain.lowImageCountWarning(3)).toContain('3 images ');
     expect(ja.loraTrain.progressLine(1, 10, 5, 100)).toContain('1/10');
     expect(en.loraTrain.progressLine(1, 10, 5, 100)).toContain('5/100');
+    expect(ja.loraTrain.stagedToast(1)).toContain('1枚');
+    expect(en.loraTrain.stagedToast(1)).toContain('1 image ');
+    expect(en.loraTrain.stagedToast(2)).toContain('2 images ');
   });
 });
