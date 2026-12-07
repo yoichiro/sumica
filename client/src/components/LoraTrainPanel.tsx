@@ -155,7 +155,7 @@ export function LoraTrainPanel({
       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
         <label style={{ fontSize: '12px', fontWeight: 500 }}>{t.loraTrain.architecture}</label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-          {(['sdxl', 'sd15'] as const).map((arch) => (
+          {(['sd15', 'sdxl'] as const).map((arch) => (
             <button
               key={arch}
               type="button"

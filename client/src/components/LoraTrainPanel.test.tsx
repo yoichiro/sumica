@@ -47,6 +47,15 @@ describe('LoraTrainPanel', () => {
     onUseTrainedLora: vi.fn(),
   };
 
+  it('lists SD1.5 before SDXL in the architecture switch, matching the image form', () => {
+    render(<LoraTrainPanel {...baseProps} />);
+    const labels = screen
+      .getAllByRole('button')
+      .map((b) => b.textContent)
+      .filter((text) => text === 'SD1.5' || text === 'SDXL');
+    expect(labels).toEqual(['SD1.5', 'SDXL']);
+  });
+
   it('omits the mode toggle when onChangeMode is not provided', () => {
     render(<LoraTrainPanel {...baseProps} />);
     expect(screen.queryByRole('button', { name: t.controlPanel.modeImage })).toBeNull();
