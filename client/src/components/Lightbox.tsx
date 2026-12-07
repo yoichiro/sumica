@@ -55,6 +55,7 @@ interface LightboxProps {
   onToggleFullscreen: () => void;
   // Video mode integration
   onOpenVideoForm: () => void;
+  onAddToLoraDataset?: () => void;
   onOpenChildVideos: (parentId: string) => void;
   onOpenParentImage: (parentId: string) => void;
   childVideoCount: number; // pre-computed by App.tsx for the current lightbox item
@@ -86,6 +87,7 @@ export function Lightbox({
   isFullscreen,
   onToggleFullscreen,
   onOpenVideoForm,
+  onAddToLoraDataset,
   onOpenChildVideos,
   onOpenParentImage,
   childVideoCount,
@@ -553,6 +555,30 @@ export function Lightbox({
           }}
         >
           <Video size={22} />
+        </button>
+      )}
+      {meta && (meta.mediaType ?? 'image') !== 'video' && onAddToLoraDataset && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onAddToLoraDataset(); }}
+          title={t.loraTrain.addFromGallery}
+          aria-label={t.loraTrain.addFromGallery}
+          className="scale-hover"
+          style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '50%',
+            border: 'none',
+            background: 'rgba(255, 255, 255, 0.15)',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            fontSize: '18px',
+          }}
+        >
+          🧪
         </button>
       )}
       {/* Video mode: video side. 🖼️ jumps back to the source image that this

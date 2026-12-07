@@ -181,6 +181,7 @@ interface HistoryGalleryProps {
   onToggleFavorite: (item: GenerationData) => void;
   onRequestDelete: (ids: string[]) => void;
   onStageVideoSources: (ids: string[]) => void;
+  onAddToLoraDataset?: (items: GenerationData[]) => void;
   onOpenLightbox: (url: string, sourceKey: string) => void;
   onOpenInPreview: (item: GenerationData) => void;
   morphSourceKey: string | null;
@@ -212,6 +213,7 @@ export function HistoryGallery({
   onToggleFavorite,
   onRequestDelete,
   onStageVideoSources,
+  onAddToLoraDataset,
   onOpenLightbox,
   onOpenInPreview,
   morphSourceKey,
@@ -459,6 +461,30 @@ export function HistoryGallery({
         >
           {t.gallery.videoGenerateForSelectedButton}
         </button>
+        {onAddToLoraDataset && (
+          <button
+            type="button"
+            onClick={() => {
+              const selectedItems = displayedHistory.filter((item) => selectedIds.has(itemKey(item)));
+              onAddToLoraDataset(selectedItems);
+            }}
+            disabled={selectedIds.size === 0}
+            title={t.loraTrain.addFromGallery}
+            className={selectedIds.size === 0 ? '' : 'scale-hover'}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: selectedIds.size === 0 ? 'var(--text-muted)' : 'var(--pop-purple, #8b5cf6)',
+              padding: '4px 8px',
+              fontSize: '13px',
+              fontWeight: 800,
+              cursor: selectedIds.size === 0 ? 'not-allowed' : 'pointer',
+              opacity: selectedIds.size === 0 ? 0.6 : 1
+            }}
+          >
+            🧪 {t.loraTrain.addFromGallery}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onRequestDelete([...selectedIds])}
