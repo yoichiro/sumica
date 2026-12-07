@@ -386,6 +386,7 @@ export const ja = {
     stagedNothingToast: '追加できる画像がありません（動画は対象外、または追加済み）',
     cancelledToast: 'LoRA学習をキャンセルしました 🛑',
     streamEndedMessage: '学習ストリームが結果なしで終了しました。トレーナーのウィンドウとLoRAフォルダを確認してください。',
-    failedToast: (msg: string) => `LoRA学習に失敗しました: ${msg}`,
+    // Trainer errors can carry a log tail after the first line; the toast shows only the cause.
+    failedToast: (msg: string) => `LoRA学習に失敗しました: ${msg.split('\n')[0]}`,
   },
 };

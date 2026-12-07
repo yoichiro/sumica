@@ -212,6 +212,28 @@ def test_train_emits_cuda_oom_error(env_dirs):
     assert list(env_dirs["work_dir"].iterdir()) == []
 
 
+def test_train_failure_reports_script_exception_and_echoes_logs(env_dirs, capsys):
+    # accelerate's own CalledProcessError traceback (10+ lines) must not hide the real cause.
+    lines = [
+        b"Traceback (most recent call last):\n",
+        b'  File "train_network.py", line 1, in <module>\n',
+        b"ModuleNotFoundError: No module named 'bitsandbytes'\n",
+    ] + [f'  File "launch.py", line {i}, in main\n'.encode() for i in range(12)] + [
+        b"subprocess.CalledProcessError: Command '['python.exe']' returned non-zero exit status 1.\n",
+    ]
+    fake_proc = _make_fake_process(lines, returncode=1)
+
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=AsyncMock(return_value=fake_proc)):
+        client = TestClient(trainer_app.app)
+        res = client.post("/train", json=_make_payload())
+
+    events = _parse_sse_events(res.text)
+    assert events[-1]["code"] == "TRAINING_FAILED"
+    assert events[-1]["message"].splitlines()[0] == "ModuleNotFoundError: No module named 'bitsandbytes'"
+    # Full sd-scripts output is mirrored to the trainer console for debugging.
+    assert "No module named 'bitsandbytes'" in capsys.readouterr().out
+
+
 def test_train_happy_path_progress_atomic_rename_and_cleanup(env_dirs):
     lines = [
         b"caching latents...\n",

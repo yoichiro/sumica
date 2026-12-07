@@ -133,6 +133,8 @@ def build_sd_scripts_command(config: dict[str, Any]) -> list[str]:
         "--gradient_checkpointing",
         "--sdpa",
         "--enable_bucket",
+        # stage_kohya_dataset writes captions as <stem>.txt; sd-scripts looks for ".caption" by default.
+        "--caption_extension=.txt",
     ]
     if optimizer.lower() == "adafactor":
         cmd.extend([
@@ -160,6 +162,29 @@ def parse_tqdm_progress(line: str) -> dict[str, Any] | None:
         except ValueError:
             pass
     return result
+
+
+EXCEPTION_LINE_RE = re.compile(r"^[A-Za-z_][\w.]*(?:Error|Exception|Interrupt)\b.*")
+WRAPPER_EXCEPTION_RE = re.compile(r"^subprocess\.CalledProcessError\b")
+
+
+def summarize_failure(lines: list[str], returncode: int, tail: int = 15) -> str:
+    """Build a readable failure message from the training subprocess output.
+
+    accelerate re-raises the script's failure as subprocess.CalledProcessError, so the
+    last lines are usually its own wrapper traceback. Lead with the last exception
+    raised by the training script itself, then append the tail for context.
+    """
+    stripped = [line.rstrip() for line in lines if line.strip()]
+    if not stripped:
+        return f"sd-scripts exited with code {returncode}"
+    root_cause = ""
+    for line in stripped:
+        candidate = line.strip()
+        if EXCEPTION_LINE_RE.match(candidate) and not WRAPPER_EXCEPTION_RE.match(candidate):
+            root_cause = candidate
+    context = "\n".join(stripped[-tail:])
+    return f"{root_cause}\n\n{context}" if root_cause else context
 
 
 def is_cuda_oom(text: str) -> bool:

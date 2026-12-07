@@ -387,6 +387,7 @@ export const en: typeof ja = {
     stagedNothingToast: 'No eligible images to add (videos excluded or already staged)',
     cancelledToast: 'LoRA training cancelled 🛑',
     streamEndedMessage: 'The training stream ended without a result. Check the trainer window and the LoRA folder.',
-    failedToast: (msg) => `LoRA training failed: ${msg}`,
+    // Trainer errors can carry a log tail after the first line; the toast shows only the cause.
+    failedToast: (msg) => `LoRA training failed: ${msg.split('\n')[0]}`,
   },
 };

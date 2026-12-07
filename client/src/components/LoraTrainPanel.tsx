@@ -424,7 +424,21 @@ export function LoraTrainPanel({
             <div style={{ ...NOTICE_STYLE, ...NOTICE_DANGER, display: 'flex', flexDirection: 'column', gap: '4px' }}>
               {errorInfo.code === 'CUDA_OOM' && <div>{t.loraTrain.oomHint}</div>}
               {errorInfo.code === 'LORA_EXISTS' && <div>{t.loraTrain.loraExistsHint}</div>}
-              <div style={{ color: 'var(--text-muted)', fontWeight: 500 }}>{errorInfo.message}</div>
+              <div
+                style={{
+                  color: 'var(--text-muted)',
+                  fontWeight: 500,
+                  // The trainer sends the root cause plus a log tail; keep line breaks and let long logs scroll.
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                  fontSize: '11px',
+                  maxHeight: '200px',
+                  overflowY: 'auto',
+                }}
+              >
+                {errorInfo.message}
+              </div>
             </div>
           )}
         </div>

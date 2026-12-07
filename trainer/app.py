@@ -24,6 +24,7 @@ from trainer.core import (
     parse_tqdm_progress,
     resolve_checkpoint_path,
     stage_kohya_dataset,
+    summarize_failure,
     validate_lora_name,
 )
 
@@ -300,10 +301,14 @@ async def train(req: TrainRequest):
             training_start: float | None = None
             oom_detected = False
             oom_line = ""
-            recent_logs: deque[str] = deque(maxlen=10)
+            recent_logs: deque[str] = deque(maxlen=200)
 
             if proc.stdout is not None:
                 async for line in _iter_proc_lines(proc.stdout):
+                    progress = parse_tqdm_progress(line)
+                    if progress is None:
+                        # Mirror sd-scripts' log lines (not the tqdm bars) to the trainer console.
+                        print(line, flush=True)
                     if is_cuda_oom(line):
                         oom_detected = True
                         oom_line = line
@@ -320,7 +325,6 @@ async def train(req: TrainRequest):
                             emitted_training = True
                             yield _sse({"type": "stage", "stage": "training"})
 
-                    progress = parse_tqdm_progress(line)
                     if progress is not None:
                         is_training_bar = (
                             emitted_training
@@ -365,7 +369,7 @@ async def train(req: TrainRequest):
                 message = (
                     oom_line
                     if oom_detected and oom_line
-                    else ("\n".join(recent_logs) or f"sd-scripts exited with code {returncode}")
+                    else summarize_failure(list(recent_logs), returncode)
                 )
                 yield _sse({"type": "error", "code": code, "message": message})
                 return

@@ -8,6 +8,7 @@ from trainer.core import (
     build_sd_scripts_command,
     parse_tqdm_progress,
     is_cuda_oom,
+    summarize_failure,
 )
 
 TINY_PNG_B64 = (
@@ -160,3 +161,61 @@ def test_is_cuda_oom():
     assert is_cuda_oom("torch.cuda.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB")
     assert is_cuda_oom("CUDNN_STATUS_ALLOC_FAILED")
     assert not is_cuda_oom("normal training info")
+
+
+def test_build_sd_scripts_command_reads_txt_captions(tmp_path: Path):
+    # stage_kohya_dataset writes <stem>.txt; sd-scripts defaults to ".caption" otherwise.
+    cmd = build_sd_scripts_command({
+        "architecture": "sd15",
+        "python_bin": "python",
+        "sd_scripts_dir": tmp_path,
+        "base_model_path": tmp_path / "m.safetensors",
+        "train_data_dir": tmp_path / "img",
+        "output_dir": tmp_path / "out",
+        "output_name": "__tmp_x",
+        "resolution": 512,
+        "network_dim": 16,
+        "network_alpha": 8,
+        "epochs": 1,
+        "learning_rate": 1e-4,
+        "optimizer": "AdamW8bit",
+        "mixed_precision": "fp16",
+    })
+    assert "--caption_extension=.txt" in cmd
+
+
+ACCELERATE_TAIL = [
+    "Traceback (most recent call last):",
+    '  File "E:\\sd-scripts\\venv\\Lib\\site-packages\\accelerate\\commands\\launch.py", line 1419, in main',
+    "    launch_command(args)",
+    "subprocess.CalledProcessError: Command '['python.exe', 'train_network.py']' returned non-zero exit status 1.",
+]
+
+
+def test_summarize_failure_prefers_the_training_script_exception_over_the_accelerate_wrapper():
+    lines = [
+        "prepare tokenizer",
+        "Traceback (most recent call last):",
+        '  File "E:\\sd-scripts\\train_network.py", line 10, in <module>',
+        "    import bitsandbytes",
+        "ModuleNotFoundError: No module named 'bitsandbytes'",
+        *ACCELERATE_TAIL,
+    ]
+    summary = summarize_failure(lines, returncode=1)
+    assert summary.splitlines()[0] == "ModuleNotFoundError: No module named 'bitsandbytes'"
+    assert "CalledProcessError" not in summary.splitlines()[0]
+
+
+def test_summarize_failure_falls_back_to_the_last_lines_without_a_script_exception():
+    lines = [f"line {i}" for i in range(30)]
+    summary = summarize_failure(lines, returncode=3)
+    assert "line 29" in summary
+    assert "line 0" not in summary
+
+
+def test_summarize_failure_reports_exit_code_when_there_is_no_output():
+    assert summary_has_code(summarize_failure([], returncode=7))
+
+
+def summary_has_code(summary: str) -> bool:
+    return "7" in summary

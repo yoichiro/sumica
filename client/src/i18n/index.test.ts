@@ -93,3 +93,11 @@ describe('loraTrain dictionary', () => {
     expect(en.loraTrain.stagedToast(2)).toContain('2 images ');
   });
 });
+
+describe('loraTrain.failedToast', () => {
+  it.each([['ja', ja], ['en', en]] as const)('%s keeps only the first line of a multi-line trainer error', (_locale, dict) => {
+    const toast = dict.loraTrain.failedToast("ModuleNotFoundError: No module named 'bitsandbytes'\n\nTraceback ...\n  File x");
+    expect(toast).toContain("No module named 'bitsandbytes'");
+    expect(toast).not.toContain('Traceback');
+  });
+});
