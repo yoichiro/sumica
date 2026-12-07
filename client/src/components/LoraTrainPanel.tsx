@@ -127,6 +127,7 @@ export function LoraTrainPanel({
         <label style={{ fontSize: '12px', fontWeight: 500 }}>{t.loraTrain.loraName}</label>
         <input
           type="text"
+          className="input-field"
           value={loraName}
           disabled={training}
           placeholder={t.loraTrain.loraNamePlaceholder}
@@ -150,9 +151,17 @@ export function LoraTrainPanel({
               key={arch}
               type="button"
               disabled={training}
-              className={architecture === arch ? 'btn-primary' : 'btn-secondary'}
               onClick={() => setArchitecture(arch)}
-              style={{ padding: '6px 10px', fontSize: '12px' }}
+              style={{
+                padding: '6px 10px',
+                fontSize: '12px',
+                fontWeight: 600,
+                borderRadius: '8px',
+                border: `1px solid ${architecture === arch ? 'var(--pop-blue)' : 'var(--panel-border)'}`,
+                background: architecture === arch ? 'var(--pop-blue)' : 'var(--panel-bg-sunk)',
+                color: architecture === arch ? '#fff' : 'var(--text-primary)',
+                cursor: training ? 'not-allowed' : 'pointer',
+              }}
             >
               {arch === 'sdxl' ? 'SDXL' : 'SD1.5'}
             </button>
@@ -163,6 +172,7 @@ export function LoraTrainPanel({
       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
         <label style={{ fontSize: '12px', fontWeight: 500 }}>{t.loraTrain.baseModel}</label>
         <select
+          className="input-field"
           value={baseModel}
           disabled={training || availableModels.length === 0}
           onChange={(e) => setBaseModel(e.target.value)}
@@ -183,6 +193,7 @@ export function LoraTrainPanel({
         <label style={{ fontSize: '12px', fontWeight: 500 }}>{t.loraTrain.triggerWord}</label>
         <input
           type="text"
+          className="input-field"
           value={triggerWord}
           disabled={training}
           placeholder={t.loraTrain.triggerWordPlaceholder}
@@ -204,9 +215,17 @@ export function LoraTrainPanel({
               key={kind}
               type="button"
               disabled={training}
-              className={preset === kind ? 'btn-primary' : 'btn-secondary'}
               onClick={() => onSelectPreset(kind)}
-              style={{ padding: '6px 8px', fontSize: '12px' }}
+              style={{
+                padding: '6px 8px',
+                fontSize: '12px',
+                fontWeight: 600,
+                borderRadius: '8px',
+                border: `1px solid ${preset === kind ? 'var(--pop-blue)' : 'var(--panel-border)'}`,
+                background: preset === kind ? 'var(--pop-blue)' : 'var(--panel-bg-sunk)',
+                color: preset === kind ? '#fff' : 'var(--text-primary)',
+                cursor: training ? 'not-allowed' : 'pointer',
+              }}
             >
               {label}
             </button>
@@ -227,9 +246,18 @@ export function LoraTrainPanel({
       <div>
         <button
           type="button"
-          className="btn-secondary"
           onClick={() => setAdvancedOpen((prev) => !prev)}
-          style={{ width: '100%', fontSize: '12px', padding: '6px 10px', textAlign: 'left' }}
+          style={{
+            width: '100%',
+            fontSize: '12px',
+            padding: '6px 10px',
+            textAlign: 'left',
+            borderRadius: '8px',
+            border: '1px solid var(--panel-border)',
+            background: 'var(--panel-bg-sunk)',
+            color: 'var(--text-primary)',
+            cursor: 'pointer',
+          }}
         >
           {advancedOpen ? '▼' : '▶'} {t.loraTrain.advancedSettings}
         </button>
@@ -335,7 +363,7 @@ export function LoraTrainPanel({
         <button
           type="button"
           data-testid="lora-train-start-btn"
-          className="btn-primary"
+          className="btn-neon"
           disabled={!canStart}
           onClick={onStart}
           style={{ width: '100%', padding: '10px', fontWeight: 600 }}
@@ -349,8 +377,8 @@ export function LoraTrainPanel({
               {t.loraTrain.stages[stage]}
             </div>
           )}
-          <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
-            <div style={{ width: `${progressPct}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
+          <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'var(--track-bg)', overflow: 'hidden' }}>
+            <div style={{ width: `${progressPct}%`, height: '100%', background: 'var(--pop-blue)', transition: 'width 0.2s' }} />
           </div>
           {progress && (
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
@@ -364,9 +392,16 @@ export function LoraTrainPanel({
           <button
             type="button"
             data-testid="lora-train-cancel-btn"
-            className="btn-secondary"
             onClick={onCancel}
-            style={{ width: '100%', padding: '8px' }}
+            style={{
+              width: '100%',
+              padding: '8px',
+              borderRadius: '8px',
+              border: '1px solid var(--panel-border)',
+              background: 'var(--panel-bg-sunk)',
+              color: 'var(--text-primary)',
+              cursor: 'pointer',
+            }}
           >
             {t.loraTrain.cancelButton}
           </button>
@@ -390,7 +425,7 @@ export function LoraTrainPanel({
           <button
             type="button"
             data-testid="lora-use-trained-btn"
-            className="btn-primary"
+            className="btn-neon"
             onClick={onUseTrainedLora}
             style={{ width: '100%', padding: '8px', fontSize: '12px' }}
           >

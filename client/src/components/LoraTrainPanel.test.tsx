@@ -176,4 +176,25 @@ describe('LoraDatasetPanel', () => {
     fireEvent.change(textarea, { target: { value: '1girl, blue eyes' } });
     expect(onUpdateCaption).toHaveBeenCalledWith('item-1', '1girl, blue eyes');
   });
+
+  it('triggers file input click without recursing when dropzone is clicked', () => {
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    render(
+      <LoraDatasetPanel
+        items={[]}
+        interrogateModel="deepdanbooru"
+        setInterrogateModel={vi.fn()}
+        disabled={false}
+        onUploadFiles={vi.fn()}
+        onUpdateCaption={vi.fn()}
+        onRemoveItem={vi.fn()}
+        onClearAll={vi.fn()}
+        onAutoCaptionOne={vi.fn()}
+        onAutoCaptionEmpty={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByText(t.loraTrain.dropzoneText));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    clickSpy.mockRestore();
+  });
 });

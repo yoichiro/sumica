@@ -71,19 +71,33 @@ export function LoraDatasetPanel({
           </label>
           <button
             type="button"
-            className="btn-secondary"
             disabled={disabled || items.length === 0}
             onClick={onAutoCaptionEmpty}
-            style={{ fontSize: '12px', padding: '5px 10px' }}
+            style={{
+              fontSize: '12px',
+              padding: '5px 10px',
+              borderRadius: '8px',
+              border: '1px solid var(--panel-border)',
+              background: 'var(--panel-bg-sunk)',
+              color: 'var(--text-primary)',
+              cursor: disabled || items.length === 0 ? 'not-allowed' : 'pointer',
+            }}
           >
             {t.loraTrain.autoCaptionAll}
           </button>
           <button
             type="button"
-            className="btn-secondary"
             disabled={disabled || items.length === 0}
             onClick={onClearAll}
-            style={{ fontSize: '12px', padding: '5px 10px' }}
+            style={{
+              fontSize: '12px',
+              padding: '5px 10px',
+              borderRadius: '8px',
+              border: '1px solid var(--panel-border)',
+              background: 'var(--panel-bg-sunk)',
+              color: 'var(--text-primary)',
+              cursor: disabled || items.length === 0 ? 'not-allowed' : 'pointer',
+            }}
           >
             {t.loraTrain.clearDataset}
           </button>
@@ -99,33 +113,33 @@ export function LoraDatasetPanel({
         onDrop={handleDrop}
         onClick={() => !disabled && fileInputRef.current?.click()}
         style={{
-          border: `1.5px dashed ${dragging ? 'var(--accent)' : 'rgba(255,255,255,0.2)'}`,
+          border: `1.5px dashed ${dragging ? 'var(--pop-blue)' : 'var(--panel-border)'}`,
           borderRadius: '10px',
           padding: '14px',
           textAlign: 'center',
           fontSize: '13px',
           color: 'var(--text-muted)',
           cursor: disabled ? 'not-allowed' : 'pointer',
-          background: dragging ? 'rgba(255,255,255,0.05)' : 'transparent',
+          background: dragging ? 'var(--panel-bg-sunk)' : 'transparent',
           transition: 'border-color 0.15s, background 0.15s',
         }}
       >
         {t.loraTrain.dropzoneText}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          multiple
-          disabled={disabled}
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              onUploadFiles(e.target.files);
-              e.target.value = '';
-            }
-          }}
-        />
       </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        multiple
+        disabled={disabled}
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            onUploadFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+      />
 
       {items.length === 0 ? (
         <p style={{ margin: '12px 0', textAlign: 'center', fontSize: '13px', color: 'var(--text-muted)' }}>
@@ -197,6 +211,7 @@ export function LoraDatasetPanel({
               </div>
               <textarea
                 rows={3}
+                className="input-field"
                 value={item.caption}
                 disabled={disabled}
                 placeholder={t.loraTrain.captionPlaceholder}
@@ -205,10 +220,17 @@ export function LoraDatasetPanel({
               />
               <button
                 type="button"
-                className="btn-secondary"
                 disabled={disabled || item.captionStatus === 'loading'}
                 onClick={() => onAutoCaptionOne(item.id)}
-                style={{ fontSize: '11px', padding: '4px 8px' }}
+                style={{
+                  fontSize: '11px',
+                  padding: '4px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--panel-border)',
+                  background: 'var(--panel-bg-sunk)',
+                  color: 'var(--text-primary)',
+                  cursor: disabled || item.captionStatus === 'loading' ? 'not-allowed' : 'pointer',
+                }}
               >
                 {item.captionStatus === 'loading' ? '...' : t.loraTrain.autoCaptionOne}
               </button>
