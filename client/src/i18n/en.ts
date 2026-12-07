@@ -331,7 +331,6 @@ export const en: typeof ja = {
     applyToFilterToast: 'Recipe applied to gallery filters 🔍',
   },
   loraTrain: {
-    panelTitle: 'Train LoRA',
     loraName: 'LoRA Name (Filename)',
     loraNamePlaceholder: 'my_heroine_v1',
     loraNameHint: 'Alphanumeric, _ and - only (max 64 chars)',
@@ -354,7 +353,8 @@ export const en: typeof ja = {
     optimizer: 'Optimizer',
     mixedPrecision: 'Mixed Precision',
     overwrite: 'Overwrite existing LoRA with same name',
-    startButton: '🚀 Start Training',
+    startButton: 'Start training 🧪⚡️',
+    trainingButton: 'Training LoRA... ⚡️',
     cancelButton: '🛑 Cancel Training',
     trainerOfflineHint: 'LoRA Trainer is offline. Start the Windows trainer service to begin.',
     lowImageCountWarning: (n) =>

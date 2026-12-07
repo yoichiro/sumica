@@ -330,7 +330,6 @@ export const ja = {
     applyToFilterToast: 'レシピをギャラリーフィルターに反映しました 🔍',
   },
   loraTrain: {
-    panelTitle: 'LoRA作成（学習）',
     loraName: 'LoRA名（ファイル名）',
     loraNamePlaceholder: 'my_heroine_v1',
     loraNameHint: '半角英数・_・- のみ（最大64文字）',
@@ -353,7 +352,8 @@ export const ja = {
     optimizer: 'Optimizer',
     mixedPrecision: 'Mixed Precision',
     overwrite: '同名のLoRAを上書きする',
-    startButton: '🚀 学習を開始する',
+    startButton: '学習を開始する 🧪⚡️',
+    trainingButton: 'LoRAを学習中... ⚡️',
     cancelButton: '🛑 学習をキャンセル',
     trainerOfflineHint: 'Windows側の LoRA Trainer が未接続です。起動してから実行してください。',
     lowImageCountWarning: (n: number) =>

@@ -3184,7 +3184,8 @@ function App() {
       }}>
         {loraMode ? (
           <>
-            <div style={{ minHeight: 0, overflowY: 'auto' }}>
+            {/* LoraTrainPanel scrolls internally and pins its Start button, like ControlPanel */}
+            <div style={{ minHeight: 0 }}>
               <LoraTrainPanel
                 loraName={loraName}
                 setLoraName={setLoraName}

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
+import { ChevronDown, FlaskConical, RotateCw, Square } from 'lucide-react';
 import type { Architecture } from './presets';
 import {
   isValidLoraName,
@@ -71,6 +72,15 @@ function formatDuration(sec: number | null): string {
   return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
 }
 
+// Shared styles copied from ControlPanel so the LoRA column reads as the same form.
+const LABEL_STYLE: CSSProperties = { fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 700 };
+const FIELD_STYLE: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '6px', textAlign: 'left' };
+const INPUT_STYLE: CSSProperties = { borderRadius: '8px' };
+const NOTICE_STYLE: CSSProperties = { padding: '10px 12px', borderRadius: '10px', fontSize: '12px', fontWeight: 700, textAlign: 'left' };
+const NOTICE_DANGER: CSSProperties = { background: 'rgba(239, 68, 68, 0.12)', border: '2px solid rgba(239, 68, 68, 0.35)', color: 'var(--danger)' };
+const NOTICE_WARNING: CSSProperties = { background: 'rgba(245, 158, 11, 0.12)', border: '2px solid rgba(245, 158, 11, 0.35)', color: 'var(--text-primary)' };
+const NOTICE_SUCCESS: CSSProperties = { background: 'rgba(34, 197, 94, 0.12)', border: '2px solid rgba(34, 197, 94, 0.35)', color: 'var(--text-primary)' };
+
 /**
  * Sidebar form for configuring and running LoRA training jobs.
  */
@@ -104,6 +114,8 @@ export function LoraTrainPanel({
   onChangeMode,
 }: LoraTrainPanelProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // Ties each label to its control so assistive tech (and getByLabelText) can find it.
+  const fieldId = useId();
 
   const validName = isValidLoraName(loraName);
   const canStart = trainerConnected && datasetCount > 0 && validName && Boolean(baseModel) && !training && !captioning;
@@ -112,371 +124,370 @@ export function LoraTrainPanel({
       ? Math.min(100, Math.round((progress.step / progress.totalSteps) * 100))
       : 0;
 
+
+  const numberFields = [
+    ['resolution', t.loraTrain.resolution, undefined],
+    ['networkDim', t.loraTrain.networkDim, undefined],
+    ['networkAlpha', t.loraTrain.networkAlpha, undefined],
+    ['repeats', t.loraTrain.repeats, undefined],
+    ['epochs', t.loraTrain.epochs, undefined],
+    ['learningRate', t.loraTrain.learningRate, '0.00001'],
+  ] as const;
+
   return (
-    <div className="glass-panel" style={{ padding: '24px', borderRadius: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+    <section className="glass-panel" style={{
+      padding: '24px',
+      display: 'flex',
+      flexDirection: 'column',
+      borderRadius: '20px',
+      overflow: 'hidden',
+      height: '100%'
+    }}>
       {/* Same Image / Video / LoRA switch as ControlPanel, so the user can leave LoRA mode */}
       {onChangeMode && <MediaModeToggle mode="lora" onChange={onChangeMode} />}
-      <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>{t.loraTrain.panelTitle}</h2>
 
-      {!trainerConnected && (
-        <div
-          style={{
-            padding: '8px 10px',
-            borderRadius: '8px',
-            background: 'rgba(239, 68, 68, 0.14)',
-            border: '1px solid rgba(239, 68, 68, 0.35)',
-            fontSize: '12px',
-          }}
-        >
-          {t.loraTrain.trainerOfflineHint}
-        </div>
-      )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <label style={{ fontSize: '12px', fontWeight: 500 }}>{t.loraTrain.loraName}</label>
-        <input
-          type="text"
-          className="input-field"
-          value={loraName}
-          disabled={training}
-          placeholder={t.loraTrain.loraNamePlaceholder}
-          onChange={(e) => setLoraName(e.target.value)}
-        />
-        <span
-          style={{
-            fontSize: '11px',
-            color: loraName.length > 0 && !validName ? 'var(--danger)' : 'var(--text-muted)',
-          }}
-        >
-          {t.loraTrain.loraNameHint}
-        </span>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <label style={{ fontSize: '12px', fontWeight: 500 }}>{t.loraTrain.architecture}</label>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-          {(['sd15', 'sdxl'] as const).map((arch) => (
-            <button
-              key={arch}
-              type="button"
-              disabled={training}
-              onClick={() => setArchitecture(arch)}
-              style={{
-                padding: '6px 10px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '8px',
-                border: `1px solid ${architecture === arch ? 'var(--pop-blue)' : 'var(--panel-border)'}`,
-                background: architecture === arch ? 'var(--pop-blue)' : 'var(--panel-bg-sunk)',
-                color: architecture === arch ? '#fff' : 'var(--text-primary)',
-                cursor: training ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {arch === 'sdxl' ? 'SDXL' : 'SD1.5'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <label style={{ fontSize: '12px', fontWeight: 500 }}>{t.loraTrain.baseModel}</label>
-        <select
-          className="input-field"
-          value={baseModel}
-          disabled={training || availableModels.length === 0}
-          onChange={(e) => setBaseModel(e.target.value)}
-        >
-          {availableModels.length === 0 ? (
-            <option value="">{t.loraTrain.noBaseModels}</option>
-          ) : (
-            availableModels.map((model) => (
-              <option key={model} value={model}>
-                {model}
-              </option>
-            ))
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', flex: 1, minHeight: 0 }}>
+        {/* Scrollable form body — mirrors ControlPanel's video form column */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: '6px' }}>
+          {!trainerConnected && (
+            <div style={{ ...NOTICE_STYLE, ...NOTICE_DANGER }}>{t.loraTrain.trainerOfflineHint}</div>
           )}
-        </select>
-      </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <label style={{ fontSize: '12px', fontWeight: 500 }}>{t.loraTrain.triggerWord}</label>
-        <input
-          type="text"
-          className="input-field"
-          value={triggerWord}
-          disabled={training}
-          placeholder={t.loraTrain.triggerWordPlaceholder}
-          onChange={(e) => setTriggerWord(e.target.value)}
-        />
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <label style={{ fontSize: '12px', fontWeight: 500 }}>{t.loraTrain.preset}</label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-          {(
-            [
-              ['character', t.loraTrain.presetCharacter],
-              ['style', t.loraTrain.presetStyle],
-              ['concept', t.loraTrain.presetConcept],
-            ] as const
-          ).map(([kind, label]) => (
-            <button
-              key={kind}
-              type="button"
+          <div style={FIELD_STYLE}>
+            <label htmlFor={`${fieldId}-name`} style={LABEL_STYLE}>{t.loraTrain.loraName}</label>
+            <input
+              id={`${fieldId}-name`}
+              type="text"
+              className="input-field"
+              value={loraName}
               disabled={training}
-              onClick={() => onSelectPreset(kind)}
+              placeholder={t.loraTrain.loraNamePlaceholder}
+              onChange={(e) => setLoraName(e.target.value)}
+              style={INPUT_STYLE}
+            />
+            <span
               style={{
-                padding: '6px 8px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '8px',
-                border: `1px solid ${preset === kind ? 'var(--pop-blue)' : 'var(--panel-border)'}`,
-                background: preset === kind ? 'var(--pop-blue)' : 'var(--panel-bg-sunk)',
-                color: preset === kind ? '#fff' : 'var(--text-primary)',
-                cursor: training ? 'not-allowed' : 'pointer',
+                fontSize: '11px',
+                color: loraName.length > 0 && !validName ? 'var(--danger)' : 'var(--text-muted)',
               }}
             >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+              {t.loraTrain.loraNameHint}
+            </span>
+          </div>
 
-      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', cursor: training ? 'not-allowed' : 'pointer' }}>
-        <input
-          type="checkbox"
-          checked={overwrite}
-          disabled={training}
-          onChange={(e) => setOverwrite(e.target.checked)}
-        />
-        {t.loraTrain.overwrite}
-      </label>
+          <div style={FIELD_STYLE}>
+            <label htmlFor={`${fieldId}-trigger`} style={LABEL_STYLE}>{t.loraTrain.triggerWord}</label>
+            <input
+              id={`${fieldId}-trigger`}
+              type="text"
+              className="input-field"
+              value={triggerWord}
+              disabled={training}
+              placeholder={t.loraTrain.triggerWordPlaceholder}
+              onChange={(e) => setTriggerWord(e.target.value)}
+              style={INPUT_STYLE}
+            />
+          </div>
 
-      <div>
-        <button
-          type="button"
-          onClick={() => setAdvancedOpen((prev) => !prev)}
-          style={{
-            width: '100%',
-            fontSize: '12px',
-            padding: '6px 10px',
-            textAlign: 'left',
-            borderRadius: '8px',
-            border: '1px solid var(--panel-border)',
+          {/* Training settings — sunk box, same treatment as ControlPanel's ADVANCED PARAMETERS */}
+          <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '16px',
+            padding: '18px',
             background: 'var(--panel-bg-sunk)',
-            color: 'var(--text-primary)',
-            cursor: 'pointer',
-          }}
-        >
-          {advancedOpen ? '▼' : '▶'} {t.loraTrain.advancedSettings}
-        </button>
-        {advancedOpen && (
-          <div style={{ marginTop: '8px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-            <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              {t.loraTrain.resolution}
-              <input
-                type="number"
-                className="input-field"
-                style={{ padding: '6px 8px', fontSize: '12px' }}
-                value={params.resolution}
-                disabled={training}
-                onChange={(e) => setParams({ ...params, resolution: Number(e.target.value) })}
-              />
-            </label>
-            <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              {t.loraTrain.networkDim}
-              <input
-                type="number"
-                className="input-field"
-                style={{ padding: '6px 8px', fontSize: '12px' }}
-                value={params.networkDim}
-                disabled={training}
-                onChange={(e) => setParams({ ...params, networkDim: Number(e.target.value) })}
-              />
-            </label>
-            <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              {t.loraTrain.networkAlpha}
-              <input
-                type="number"
-                className="input-field"
-                style={{ padding: '6px 8px', fontSize: '12px' }}
-                value={params.networkAlpha}
-                disabled={training}
-                onChange={(e) => setParams({ ...params, networkAlpha: Number(e.target.value) })}
-              />
-            </label>
-            <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              {t.loraTrain.repeats}
-              <input
-                type="number"
-                className="input-field"
-                style={{ padding: '6px 8px', fontSize: '12px' }}
-                value={params.repeats}
-                disabled={training}
-                onChange={(e) => setParams({ ...params, repeats: Number(e.target.value) })}
-              />
-            </label>
-            <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              {t.loraTrain.epochs}
-              <input
-                type="number"
-                className="input-field"
-                style={{ padding: '6px 8px', fontSize: '12px' }}
-                value={params.epochs}
-                disabled={training}
-                onChange={(e) => setParams({ ...params, epochs: Number(e.target.value) })}
-              />
-            </label>
-            <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              {t.loraTrain.learningRate}
-              <input
-                type="number"
-                className="input-field"
-                style={{ padding: '6px 8px', fontSize: '12px' }}
-                step="0.00001"
-                value={params.learningRate}
-                disabled={training}
-                onChange={(e) => setParams({ ...params, learningRate: Number(e.target.value) })}
-              />
-            </label>
-            <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              {t.loraTrain.optimizer}
-              <select
-                className="input-field"
-                style={{ padding: '6px 8px', fontSize: '12px' }}
-                value={params.optimizer}
-                disabled={training}
-                onChange={(e) => setParams({ ...params, optimizer: e.target.value as 'Adafactor' | 'AdamW8bit' })}
-              >
-                <option value="Adafactor">Adafactor</option>
-                <option value="AdamW8bit">AdamW8bit</option>
-              </select>
-            </label>
-            <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              {t.loraTrain.mixedPrecision}
-              <select
-                className="input-field"
-                style={{ padding: '6px 8px', fontSize: '12px' }}
-                value={params.mixedPrecision}
-                disabled={training}
-                onChange={(e) => setParams({ ...params, mixedPrecision: e.target.value as 'bf16' | 'fp16' })}
-              >
-                <option value="bf16">bf16</option>
-                <option value="fp16">fp16</option>
-              </select>
-            </label>
-          </div>
-        )}
-      </div>
+            borderRadius: '14px',
+            border: '2px solid var(--panel-border)',
+          }}>
+            <div style={FIELD_STYLE}>
+              <div style={LABEL_STYLE}>{t.loraTrain.architecture}</div>
+              <div style={{ display: 'flex', gap: '6px', background: 'var(--panel-bg)', borderRadius: '10px', padding: '3px' }}>
+                {(['sd15', 'sdxl'] as const).map((arch) => {
+                  const active = architecture === arch;
+                  return (
+                    <button
+                      key={arch}
+                      type="button"
+                      disabled={training}
+                      onClick={() => setArchitecture(arch)}
+                      style={{
+                        flex: 1,
+                        padding: '6px',
+                        borderRadius: '7px',
+                        border: 'none',
+                        cursor: training ? 'default' : 'pointer',
+                        fontWeight: 800,
+                        fontSize: '12px',
+                        background: active ? 'var(--pop-blue)' : 'transparent',
+                        color: active ? '#fff' : 'var(--text-secondary)',
+                      }}
+                    >
+                      {arch === 'sdxl' ? 'SDXL' : 'SD1.5'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-      {datasetCount > 0 && datasetCount < 5 && (
-        <div
-          data-testid="lora-low-count-warning"
-          style={{
-            padding: '8px 10px',
-            borderRadius: '8px',
-            background: 'rgba(245, 158, 11, 0.14)',
-            border: '1px solid rgba(245, 158, 11, 0.35)',
-            fontSize: '12px',
-          }}
-        >
-          {t.loraTrain.lowImageCountWarning(datasetCount)}
+            <div style={FIELD_STYLE}>
+              <label htmlFor={`${fieldId}-base`} style={LABEL_STYLE}>{t.loraTrain.baseModel}</label>
+              <select
+                id={`${fieldId}-base`}
+                className="input-field"
+                value={baseModel}
+                disabled={training || availableModels.length === 0}
+                onChange={(e) => setBaseModel(e.target.value)}
+                style={INPUT_STYLE}
+              >
+                {availableModels.length === 0 ? (
+                  <option value="">{t.loraTrain.noBaseModels}</option>
+                ) : (
+                  availableModels.map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div style={FIELD_STYLE}>
+              <div style={LABEL_STYLE}>{t.loraTrain.preset}</div>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                {(
+                  [
+                    ['character', t.loraTrain.presetCharacter],
+                    ['style', t.loraTrain.presetStyle],
+                    ['concept', t.loraTrain.presetConcept],
+                  ] as const
+                ).map(([kind, label]) => {
+                  const active = preset === kind;
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      disabled={training}
+                      onClick={() => onSelectPreset(kind)}
+                      className={training ? '' : 'scale-hover'}
+                      style={{
+                        flex: 1,
+                        padding: '8px',
+                        borderRadius: '10px',
+                        border: active ? '2px solid var(--pop-blue)' : '2px solid var(--panel-border)',
+                        background: active ? 'var(--pop-blue)' : 'var(--panel-bg)',
+                        color: active ? '#fff' : 'var(--text-secondary)',
+                        fontWeight: 800,
+                        fontSize: '12px',
+                        cursor: training ? 'not-allowed' : 'pointer',
+                        opacity: training ? 0.6 : 1,
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label style={{ ...LABEL_STYLE, display: 'flex', alignItems: 'center', gap: '8px', cursor: training ? 'default' : 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={overwrite}
+                disabled={training}
+                onChange={(e) => setOverwrite(e.target.checked)}
+              />
+              {t.loraTrain.overwrite}
+            </label>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <button
+                type="button"
+                onClick={() => setAdvancedOpen((prev) => !prev)}
+                aria-expanded={advancedOpen}
+                style={{
+                  ...LABEL_STYLE,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: 0,
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <ChevronDown
+                  size={14}
+                  style={{ transform: advancedOpen ? 'none' : 'rotate(-90deg)', transition: 'transform 0.15s' }}
+                />
+                {t.loraTrain.advancedSettings}
+              </button>
+              {advancedOpen && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  {numberFields.map(([key, label, step]) => (
+                    <div key={key} style={FIELD_STYLE}>
+                      <label htmlFor={`${fieldId}-${key}`} style={LABEL_STYLE}>{label}</label>
+                      <input
+                        id={`${fieldId}-${key}`}
+                        type="number"
+                        className="input-field"
+                        style={INPUT_STYLE}
+                        step={step}
+                        value={params[key]}
+                        disabled={training}
+                        onChange={(e) => setParams({ ...params, [key]: Number(e.target.value) })}
+                      />
+                    </div>
+                  ))}
+                  <div style={FIELD_STYLE}>
+                    <label htmlFor={`${fieldId}-optimizer`} style={LABEL_STYLE}>{t.loraTrain.optimizer}</label>
+                    <select
+                      id={`${fieldId}-optimizer`}
+                      className="input-field"
+                      style={INPUT_STYLE}
+                      value={params.optimizer}
+                      disabled={training}
+                      onChange={(e) => setParams({ ...params, optimizer: e.target.value as 'Adafactor' | 'AdamW8bit' })}
+                    >
+                      <option value="Adafactor">Adafactor</option>
+                      <option value="AdamW8bit">AdamW8bit</option>
+                    </select>
+                  </div>
+                  <div style={FIELD_STYLE}>
+                    <label htmlFor={`${fieldId}-precision`} style={LABEL_STYLE}>{t.loraTrain.mixedPrecision}</label>
+                    <select
+                      id={`${fieldId}-precision`}
+                      className="input-field"
+                      style={INPUT_STYLE}
+                      value={params.mixedPrecision}
+                      disabled={training}
+                      onChange={(e) => setParams({ ...params, mixedPrecision: e.target.value as 'bf16' | 'fp16' })}
+                    >
+                      <option value="bf16">bf16</option>
+                      <option value="fp16">fp16</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {datasetCount > 0 && datasetCount < 5 && (
+            <div data-testid="lora-low-count-warning" style={{ ...NOTICE_STYLE, ...NOTICE_WARNING }}>
+              {t.loraTrain.lowImageCountWarning(datasetCount)}
+            </div>
+          )}
+
+          {training && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {stage && <div style={LABEL_STYLE}>{t.loraTrain.stages[stage]}</div>}
+              <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'var(--track-bg)', overflow: 'hidden' }}>
+                <div style={{ width: `${progressPct}%`, height: '100%', background: 'var(--pop-blue)', transition: 'width 0.2s' }} />
+              </div>
+              {progress && (
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                  <span>{t.loraTrain.progressLine(progress.epoch, progress.totalEpochs, progress.step, progress.totalSteps)}</span>
+                  <span>
+                    {progress.loss !== null && progress.loss !== undefined ? `loss: ${progress.loss.toFixed(4)} · ` : ''}
+                    {formatDuration(progress.elapsedSec)} / ETA {formatDuration(progress.etaSec)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {completedLora && (
+            <div style={{ ...NOTICE_STYLE, ...NOTICE_SUCCESS, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div>{t.loraTrain.doneTitle(completedLora.loraName)}</div>
+              <button
+                type="button"
+                data-testid="lora-use-trained-btn"
+                onClick={onUseTrainedLora}
+                className="scale-hover"
+                style={{
+                  padding: '10px',
+                  borderRadius: '10px',
+                  background: 'var(--panel-bg)',
+                  color: 'var(--pop-blue)',
+                  border: '2px solid var(--pop-blue)',
+                  fontWeight: 800,
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                }}
+              >
+                {t.loraTrain.useThisLora}
+              </button>
+            </div>
+          )}
+
+          {errorInfo && (
+            <div style={{ ...NOTICE_STYLE, ...NOTICE_DANGER, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              {errorInfo.code === 'CUDA_OOM' && <div>{t.loraTrain.oomHint}</div>}
+              {errorInfo.code === 'LORA_EXISTS' && <div>{t.loraTrain.loraExistsHint}</div>}
+              <div style={{ color: 'var(--text-muted)', fontWeight: 500 }}>{errorInfo.message}</div>
+            </div>
+          )}
         </div>
-      )}
 
-      {!training ? (
-        <button
-          type="button"
-          data-testid="lora-train-start-btn"
-          className="btn-neon"
-          disabled={!canStart}
-          onClick={onStart}
-          style={{ width: '100%', padding: '10px', fontWeight: 600 }}
-        >
-          {t.loraTrain.startButton}
-        </button>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {stage && (
-            <div style={{ fontSize: '12px', fontWeight: 500 }}>
-              {t.loraTrain.stages[stage]}
-            </div>
-          )}
-          <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'var(--track-bg)', overflow: 'hidden' }}>
-            <div style={{ width: `${progressPct}%`, height: '100%', background: 'var(--pop-blue)', transition: 'width 0.2s' }} />
-          </div>
-          {progress && (
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
-              <span>{t.loraTrain.progressLine(progress.epoch, progress.totalEpochs, progress.step, progress.totalSteps)}</span>
-              <span>
-                {progress.loss !== null && progress.loss !== undefined ? `loss: ${progress.loss.toFixed(4)} · ` : ''}
-                {formatDuration(progress.elapsedSec)} / ETA {formatDuration(progress.etaSec)}
-              </span>
-            </div>
-          )}
+        {/* Start / Cancel buttons — same shape as ControlPanel's generate row */}
+        <div style={{ display: 'flex', gap: '10px', flexShrink: 0 }}>
           <button
             type="button"
-            data-testid="lora-train-cancel-btn"
-            onClick={onCancel}
+            data-testid="lora-train-start-btn"
+            className="btn-neon"
+            disabled={!canStart}
+            onClick={onStart}
             style={{
-              width: '100%',
-              padding: '8px',
-              borderRadius: '8px',
-              border: '1px solid var(--panel-border)',
-              background: 'var(--panel-bg-sunk)',
-              color: 'var(--text-primary)',
-              cursor: 'pointer',
+              flex: 1,
+              padding: '16px',
+              borderRadius: '12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '10px',
+              fontSize: '17px',
+              whiteSpace: 'nowrap',
+              minWidth: 0,
             }}
           >
-            {t.loraTrain.cancelButton}
+            {training ? (
+              <>
+                <RotateCw size={20} className="animate-spin-custom" />
+                <span>{t.loraTrain.trainingButton}</span>
+              </>
+            ) : (
+              <>
+                <FlaskConical size={20} />
+                <span>{t.loraTrain.startButton}</span>
+              </>
+            )}
           </button>
+          {training && (
+            <button
+              type="button"
+              data-testid="lora-train-cancel-btn"
+              onClick={onCancel}
+              className="scale-hover"
+              title={t.loraTrain.cancelButton}
+              aria-label={t.loraTrain.cancelButton}
+              style={{
+                flexShrink: 0,
+                padding: '16px',
+                borderRadius: '12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'var(--panel-bg)',
+                color: 'var(--danger)',
+                border: '2px solid var(--danger)',
+                cursor: 'pointer',
+              }}
+            >
+              <Square size={20} />
+            </button>
+          )}
         </div>
-      )}
-
-      {completedLora && (
-        <div
-          style={{
-            padding: '10px',
-            borderRadius: '8px',
-            background: 'rgba(34, 197, 94, 0.14)',
-            border: '1px solid rgba(34, 197, 94, 0.35)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-            fontSize: '12px',
-          }}
-        >
-          <div>{t.loraTrain.doneTitle(completedLora.loraName)}</div>
-          <button
-            type="button"
-            data-testid="lora-use-trained-btn"
-            className="btn-neon"
-            onClick={onUseTrainedLora}
-            style={{ width: '100%', padding: '8px', fontSize: '12px' }}
-          >
-            {t.loraTrain.useThisLora}
-          </button>
-        </div>
-      )}
-
-      {errorInfo && (
-        <div
-          style={{
-            padding: '10px',
-            borderRadius: '8px',
-            background: 'rgba(239, 68, 68, 0.14)',
-            border: '1px solid rgba(239, 68, 68, 0.35)',
-            fontSize: '12px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '4px',
-          }}
-        >
-          {errorInfo.code === 'CUDA_OOM' && <div>{t.loraTrain.oomHint}</div>}
-          {errorInfo.code === 'LORA_EXISTS' && <div>{t.loraTrain.loraExistsHint}</div>}
-          <div style={{ color: 'var(--text-muted)' }}>{errorInfo.message}</div>
-        </div>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }

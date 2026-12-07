@@ -56,6 +56,22 @@ describe('LoraTrainPanel', () => {
     expect(labels).toEqual(['SD1.5', 'SDXL']);
   });
 
+  it('keeps the start button in place but disabled with a training label while training, next to a cancel button', () => {
+    const onCancel = vi.fn();
+    render(<LoraTrainPanel {...baseProps} training stage="training" onCancel={onCancel} />);
+    const start = screen.getByTestId('lora-train-start-btn');
+    expect(start).toBeDisabled();
+    expect(start).toHaveTextContent(t.loraTrain.trainingButton);
+    fireEvent.click(screen.getByRole('button', { name: t.loraTrain.cancelButton }));
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it('hides the cancel button when idle', () => {
+    render(<LoraTrainPanel {...baseProps} />);
+    expect(screen.queryByTestId('lora-train-cancel-btn')).toBeNull();
+    expect(screen.getByTestId('lora-train-start-btn')).toHaveTextContent(t.loraTrain.startButton);
+  });
+
   it('omits the mode toggle when onChangeMode is not provided', () => {
     render(<LoraTrainPanel {...baseProps} />);
     expect(screen.queryByRole('button', { name: t.controlPanel.modeImage })).toBeNull();
