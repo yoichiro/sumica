@@ -84,6 +84,54 @@ Sign in with a Google account to save generated images to your personal cloud (F
 
 ---
 
+## 🧪 LoRA Training Setup (Windows, optional)
+
+Sumica can train your own Stable Diffusion LoRA (SD1.5 / SDXL) from gallery images and uploaded files. Training runs in a small FastAPI sidecar (`trainer/`) on the **Windows host**, which wraps [`kohya-ss/sd-scripts`](https://github.com/kohya-ss/sd-scripts). If you don't need this feature, skip this section.
+
+> **Optional:** when the trainer is offline, `/api/health` simply reports `loraTrainer` as disconnected (the header badge turns off) and image / video generation are completely unaffected.
+
+1. **Install `kohya-ss/sd-scripts`** (on Windows, with its own virtual environment):
+   ```powershell
+   git clone https://github.com/kohya-ss/sd-scripts C:\sd-scripts
+   cd C:\sd-scripts
+   python -m venv venv
+   .\venv\Scripts\activate
+   # install PyTorch (CUDA build) and then sd-scripts' requirements, following the sd-scripts README
+   pip install -r requirements.txt
+   ```
+2. **Install the trainer's dependencies** (a separate venv for the sidecar, from the repository root on Windows):
+   ```powershell
+   python -m venv trainer\.venv
+   .\trainer\.venv\Scripts\activate
+   pip install -r trainer\requirements.txt
+   ```
+3. **Create `trainer/.env`** by copying `trainer/.env.example` and adjusting the paths:
+   ```env
+   TRAINER_PORT=7870
+   SD_SCRIPTS_DIR=C:\sd-scripts
+   SD_MODELS_DIR=C:\stable-diffusion-webui\models\Stable-diffusion
+   SD_LORA_OUTPUT_DIR=C:\stable-diffusion-webui\models\Lora
+   TRAINER_WORK_DIR=C:\sumica-trainer-work
+   PYTHON_BIN=
+   ```
+   * `SD_SCRIPTS_DIR` — the `sd-scripts` checkout from step 1.
+   * `SD_MODELS_DIR` — the Web UI's checkpoint folder; base models are resolved strictly inside this directory.
+   * `SD_LORA_OUTPUT_DIR` — the Web UI's `models/Lora` folder; finished LoRAs are written here.
+   * `TRAINER_WORK_DIR` — scratch space for temporary datasets (removed after every job).
+   * `PYTHON_BIN` — optional; leave empty to use the venv inside `SD_SCRIPTS_DIR` (or the current Python).
+4. **Start the sidecar** from the repository root on Windows (the module path matters because `trainer/app.py` imports `trainer.core`):
+   ```powershell
+   python -m trainer.app
+   ```
+5. **Point the Sumica server at it** by setting `LORA_TRAINER_URL` in `server/.env` (default `http://localhost:7870`), then restart the server:
+   ```env
+   LORA_TRAINER_URL=http://localhost:7870
+   ```
+
+Once the header's **LoRA Trainer** badge is green, switch to the 🧪 LoRA mode, add images, and start training.
+
+---
+
 ## 💻 Running the app
 
 Once everything is set up, run the following single command from the project root!
@@ -135,6 +183,10 @@ If you want to start them separately, `npm run dev:server` and `npm run dev:clie
 - The left panel has a **🏆 Ranking** tab alongside the generation form, showing your Top-N favorite "recipes" — every distinct combination of model / size / Sampler / Scheduler / Steps / CFG / Hires / LoRA / Refiner / VAE that you've ⭐-favorited at least once, ordered by absolute favorite count (see [ADR 35](docs/arch/adr-0035-ranking-order-by-absolute-favs.md)).
 - Each row surfaces the recipe's key parameters at a glance: an **SDXL / SD1.5 architecture chip** on the model name, an aspect-ratio rectangle preview of the size, and a **"Apply to form"** button that pushes every parameter back into the generation form in one click.
 
+### 🧪 LoRA training
+
+- **Train your own LoRA** (SD1.5 / SDXL) from the 🧪 LoRA mode — build the dataset from gallery images ("🧪 Add to LoRA training") and PC uploads, with per-image captions (gallery prompts are cleaned automatically; uploads can be auto-captioned via A1111 interrogate), purpose-based presets (character / style / concept), live SSE progress (stage, epoch / step, loss, ETA) with cancel, and a one-click "use this LoRA" button that applies it to the image form. Requires the optional [LoRA Training Setup](#-lora-training-setup-windows-optional).
+
 ### 🎨 UX
 
 - **UI internationalization (JP / EN)** — auto-detected from browser language; override with the `?hl=ja` / `?hl=en` URL query
@@ -153,6 +205,8 @@ If you want to start them separately, `npm run dev:server` and `npm run dev:clie
   - `npm run lint --prefix client` — static analysis with oxlint
   - `npm run test:run --prefix client` — unit tests with Vitest
   - `npm run build --prefix client` — TypeScript type-check + Vite build
+  - `npm run test:run --prefix server` — server unit tests with Vitest
+  - `trainer/.venv/bin/pytest trainer/tests -v` — LoRA trainer sidecar tests (pytest)
   - `npm run typecheck --prefix server` — server type-check (the runtime executes `.ts` directly via `tsx`, no separate build step)
 
 ---
