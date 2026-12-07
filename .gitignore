@@ -46,6 +46,7 @@ pnpm-debug.log*
 
 # Python trainer virtualenvs and caches
 trainer/.venv/
+trainer/.venv-win/
 __pycache__/
 *.pyc
 .pytest_cache/

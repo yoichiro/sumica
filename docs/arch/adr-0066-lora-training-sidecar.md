@@ -2,7 +2,7 @@
 
 ## Context
 
-Sumica AI Studio は画像生成（AUTOMATIC1111 / Forge）、プロンプト拡張（LM Studio）、動画生成（ComfyUI）をいずれも「WSL2 上の Express サーバーから HTTP で Windows ホスト側の AI サービスを駆動する」疎結合構成で実現しています。一方、Sumica で生成したお気に入り画像や手元の素材から**オリジナル LoRA（キャラクター・画風・コンセプト）を作る手段**はなく、`kohya_ss` GUI へ画像を手動で移してキャプション付け・学習・モデル配置を行う必要がありました。
+Sumica AI Studio は画像生成（AUTOMATIC1111 / Forge）、プロンプト拡張（LM Studio）、動画生成（ComfyUI、[[adr-0058-video-prompt-single-input-with-lm-studio-enhance]] 参照）をいずれも「WSL2 上の Express サーバーから HTTP で Windows ホスト側の AI サービスを駆動する」疎結合構成で実現しています。一方、Sumica で生成したお気に入り画像や手元の素材から**オリジナル LoRA（キャラクター・画風・コンセプト）を作る手段**はなく（既存 LoRA の複数選択・重み指定は [[adr-0028-lora-multiselect-stack-weights]]、トリガーワード注入は [[adr-0064-lora-checkpoint-keyword-injection]] で対応済み）、`kohya_ss` GUI へ画像を手動で移してキャプション付け・学習・モデル配置を行う必要がありました。
 
 LoRA 学習には次の制約がありました。
 
@@ -28,7 +28,6 @@ LoRA 学習には次の制約がありました。
 - **`kohya_ss` の Gradio GUI / API を駆動する**: GUI は自動化を前提とした安定 API を持たず、バージョン更新で画面構成が変わりやすいため、進捗取得・キャンセル・出力保護を確実に制御できません。
 - **WSL2 上のサーバーから `sd-scripts` を直接実行する**: GPU・CUDA 環境を WSL2 側に別途構築する必要があり、ベースモデルや出力先が Windows 側にあるため、パス変換やファイル共有の I/O 負荷と二重管理が発生します。
 - **クラウド GPU（fal.ai / Replicate / RunPod）連携**: ローカル完結という Sumica の方針とコストの観点から、初期スコープ外としました。
-- **Express サーバーを Windows 側へ移して直接実行する**: サーバーを WSL2 に置く既存の構成（ADR のネットワーク前提）を崩し、学習のためだけにサーバー全体の配置を変えることになります。
 
 ## Status
 
@@ -36,7 +35,7 @@ LoRA 学習には次の制約がありました。
 
 ## Consequences
 
-- LoRA 学習を Sumica の UI（🧪 LoRA モード）で完結でき、学習完了後は A1111 の LoRA 一覧へ即時反映され、ワンクリックで画像生成フォームに適用できます。
+- LoRA 学習を Sumica の UI（🧪 LoRA モード）で完結でき、学習完了後は A1111 の LoRA 一覧へ即時反映され、ワンクリックで画像生成フォームに適用できます（適用時のトリガーワード保存は [[adr-0064-lora-checkpoint-keyword-injection]] の `sumica.loraKeywords.<name>` と同じキーを使います）。
 - 運用上、Windows 側で動かすプロセスが 1 つ増え、Python の依存関係（FastAPI 等）と `sd-scripts` の導入・保守が必要になります。ただし機能自体はオプションで、未導入でも他機能は変わりません。
 - 学習中は A1111 のチェックポイントをアンロードするため、その間は画像生成が使えず、完了後に最初の生成でモデルが再ロードされます。`unload-checkpoint` 非対応の A1111 ビルドでは VRAM が解放されず、CUDA OOM になる可能性があります（その場合は `CUDA_OOM` エラーとして対処ヒントを表示します）。
 - 単一ユーザー・ローカル GPU 1 枚の前提のため、ジョブキューや同時実行はサポートしません（409 で拒否）。

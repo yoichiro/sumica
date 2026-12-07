@@ -88,7 +88,7 @@ Sign in with a Google account to save generated images to your personal cloud (F
 
 Sumica can train your own Stable Diffusion LoRA (SD1.5 / SDXL) from gallery images and uploaded files. Training runs in a small FastAPI sidecar (`trainer/`) on the **Windows host**, which wraps [`kohya-ss/sd-scripts`](https://github.com/kohya-ss/sd-scripts). If you don't need this feature, skip this section.
 
-> **Optional:** when the trainer is offline, `/api/health` simply reports `loraTrainer` as disconnected (the header badge turns off) and image / video generation are completely unaffected.
+> **Optional:** when the trainer is offline, `/api/health` simply reports `loraTrainer` as disconnected (the header's **LoRA Trainer** badge turns red and reads "LoRA Trainer not connected") and image / video generation are completely unaffected.
 
 1. **Install `kohya-ss/sd-scripts`** (on Windows, with its own virtual environment):
    ```powershell
@@ -99,12 +99,13 @@ Sumica can train your own Stable Diffusion LoRA (SD1.5 / SDXL) from gallery imag
    # install PyTorch (CUDA build) and then sd-scripts' requirements, following the sd-scripts README
    pip install -r requirements.txt
    ```
-2. **Install the trainer's dependencies** (a separate venv for the sidecar, from the repository root on Windows):
+2. **Install the trainer's dependencies** (a separate venv for the sidecar, from the repository root on Windows). Use a venv directory name that is **not** `trainer\.venv`: that path is what the WSL-side test command (`trainer/.venv/bin/pytest`) uses, and creating a second venv there from a shared checkout would overwrite its `pyvenv.cfg` and break the other one.
    ```powershell
-   python -m venv trainer\.venv
-   .\trainer\.venv\Scripts\activate
+   python -m venv trainer\.venv-win
+   .\trainer\.venv-win\Scripts\activate
    pip install -r trainer\requirements.txt
    ```
+   This venv only runs the sidecar itself. The training subprocess uses the `sd-scripts` venv from step 1 (see `PYTHON_BIN` below).
 3. **Create `trainer/.env`** by copying `trainer/.env.example` and adjusting the paths:
    ```env
    TRAINER_PORT=7870
@@ -118,17 +119,17 @@ Sumica can train your own Stable Diffusion LoRA (SD1.5 / SDXL) from gallery imag
    * `SD_MODELS_DIR` — the Web UI's checkpoint folder; base models are resolved strictly inside this directory.
    * `SD_LORA_OUTPUT_DIR` — the Web UI's `models/Lora` folder; finished LoRAs are written here.
    * `TRAINER_WORK_DIR` — scratch space for temporary datasets (removed after every job).
-   * `PYTHON_BIN` — optional; leave empty to use the venv inside `SD_SCRIPTS_DIR` (or the current Python).
+   * `PYTHON_BIN` — optional Python used to launch the `sd-scripts` training subprocess. Leave empty to use `SD_SCRIPTS_DIR\venv` (the venv from step 1); if that does not exist, the Python running the trainer is used (the trainer venv, which does not contain PyTorch / sd-scripts dependencies). Set it explicitly if your `sd-scripts` venv lives elsewhere.
 4. **Start the sidecar** from the repository root on Windows (the module path matters because `trainer/app.py` imports `trainer.core`):
    ```powershell
    python -m trainer.app
    ```
-5. **Point the Sumica server at it** by setting `LORA_TRAINER_URL` in `server/.env` (default `http://localhost:7870`), then restart the server:
+5. **Point the Sumica server at it** by setting `LORA_TRAINER_URL` in `server/.env` (the value in `server/.env.example`; the code falls back to `http://127.0.0.1:7870` when unset), then restart the server:
    ```env
    LORA_TRAINER_URL=http://localhost:7870
    ```
 
-Once the header's **LoRA Trainer** badge is green, switch to the 🧪 LoRA mode, add images, and start training.
+Once the header's **LoRA Trainer** badge is green, switch to the 🧪 Train LoRA mode, add images, and start training.
 
 ---
 
@@ -185,7 +186,7 @@ If you want to start them separately, `npm run dev:server` and `npm run dev:clie
 
 ### 🧪 LoRA training
 
-- **Train your own LoRA** (SD1.5 / SDXL) from the 🧪 LoRA mode — build the dataset from gallery images ("🧪 Add to LoRA training") and PC uploads, with per-image captions (gallery prompts are cleaned automatically; uploads can be auto-captioned via A1111 interrogate), purpose-based presets (character / style / concept), live SSE progress (stage, epoch / step, loss, ETA) with cancel, and a one-click "use this LoRA" button that applies it to the image form. Requires the optional [LoRA Training Setup](#-lora-training-setup-windows-optional).
+- **Train your own LoRA** (SD1.5 / SDXL) from the 🧪 Train LoRA mode — build the dataset from gallery images ("🧪 Add to LoRA") and PC uploads, with per-image captions (gallery prompts are cleaned automatically; uploads can be auto-captioned via A1111 interrogate), purpose-based presets (character / style / concept), live SSE progress (stage, epoch / step, loss, ETA) with cancel, and a one-click "use this LoRA" button that applies it to the image form. Requires the optional [LoRA Training Setup](#-lora-training-setup-windows-optional).
 
 ### 🎨 UX
 

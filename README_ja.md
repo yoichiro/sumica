@@ -88,7 +88,7 @@ Google アカウントでサインインすることで、生成画像をあな�
 
 ギャラリー画像や手元の画像から、オリジナルの Stable Diffusion LoRA (SD1.5 / SDXL) を Sumica 内で学習できます。学習は **Windows ホスト側**で動く小さな FastAPI サイドカー (`trainer/`) が [`kohya-ss/sd-scripts`](https://github.com/kohya-ss/sd-scripts) をラップして実行します。この機能が不要な場合は、このセクションは読み飛ばして構いません。
 
-> **任意機能です:** trainer が停止していても `/api/health` が `loraTrainer` を未接続として報告するだけ (ヘッダーのバッジが消灯) で、画像生成・動画生成には一切影響しません。
+> **任意機能です:** trainer が停止していても `/api/health` が `loraTrainer` を未接続として報告するだけ (ヘッダーの **LoRA Trainer** バッジが赤くなり「LoRA Trainer 未接続」と表示されます) で、画像生成・動画生成には一切影響しません。
 
 1. **`kohya-ss/sd-scripts` をインストール** (Windows 上、専用の仮想環境):
    ```powershell
@@ -99,12 +99,13 @@ Google アカウントでサインインすることで、生成画像をあな�
    # sd-scripts の README に従い、PyTorch (CUDA 版) をインストールしてから requirements をインストール
    pip install -r requirements.txt
    ```
-2. **trainer の依存関係をインストール** (サイドカー用の別の venv。Windows 上でリポジトリのルートから):
+2. **trainer の依存関係をインストール** (サイドカー用の別の venv。Windows 上でリポジトリのルートから)。venv のディレクトリ名は `trainer\.venv` **以外**にしてください。このパスは WSL 側のテストコマンド (`trainer/.venv/bin/pytest`) が使うもので、共有チェックアウトで同じ場所に 2 つ目の venv を作ると `pyvenv.cfg` が上書きされ、もう一方が壊れます。
    ```powershell
-   python -m venv trainer\.venv
-   .\trainer\.venv\Scripts\activate
+   python -m venv trainer\.venv-win
+   .\trainer\.venv-win\Scripts\activate
    pip install -r trainer\requirements.txt
    ```
+   この venv はサイドカー自身を動かすためだけのものです。学習サブプロセスは手順 1 の `sd-scripts` の venv で動きます (下記 `PYTHON_BIN` 参照)。
 3. **`trainer/.env` を作成**: `trainer/.env.example` をコピーしてパスを編集します。
    ```env
    TRAINER_PORT=7870
@@ -118,17 +119,17 @@ Google アカウントでサインインすることで、生成画像をあな�
    * `SD_MODELS_DIR` — Web UI のチェックポイントフォルダ。ベースモデルはこのディレクトリ配下に限定して解決されます。
    * `SD_LORA_OUTPUT_DIR` — Web UI の `models/Lora` フォルダ。学習済み LoRA はここへ出力されます。
    * `TRAINER_WORK_DIR` — 一時データセット置き場 (ジョブごとに削除されます)。
-   * `PYTHON_BIN` — 任意。空の場合は `SD_SCRIPTS_DIR` 内の venv (なければ現在の Python) を使用します。
+   * `PYTHON_BIN` — 任意。`sd-scripts` の学習サブプロセスを起動する Python。空の場合は `SD_SCRIPTS_DIR\venv` (手順 1 の venv) を使用し、それが無ければ trainer を実行中の Python (PyTorch や sd-scripts の依存関係を含まない trainer 用 venv) になります。`sd-scripts` の venv が別の場所にある場合は明示的に指定してください。
 4. **サイドカーを起動**: Windows 上でリポジトリのルートから実行します (`trainer/app.py` が `trainer.core` を import するため、モジュール指定で起動する必要があります)。
    ```powershell
    python -m trainer.app
    ```
-5. **Sumica サーバーに接続先を伝える**: `server/.env` に `LORA_TRAINER_URL` を設定し (デフォルトは `http://localhost:7870`)、サーバーを再起動します。
+5. **Sumica サーバーに接続先を伝える**: `server/.env` に `LORA_TRAINER_URL` を設定し (`server/.env.example` の値。未設定時はコード側で `http://127.0.0.1:7870` にフォールバックします)、サーバーを再起動します。
    ```env
    LORA_TRAINER_URL=http://localhost:7870
    ```
 
-ヘッダーの **LoRA Trainer** バッジが緑になったら、🧪 LoRA モードに切り替えて画像を追加し、学習を開始できます。
+ヘッダーの **LoRA Trainer** バッジが緑になったら、🧪 LoRA作成 モードに切り替えて画像を追加し、学習を開始できます。
 
 ---
 
@@ -185,7 +186,7 @@ npm run dev
 
 ### 🧪 LoRA 学習
 
-- **オリジナル LoRA を学習** (SD1.5 / SDXL) — 🧪 LoRA モードで、ギャラリー画像 (「🧪 LoRA学習に追加」) と PC アップロードからデータセットを作成。画像ごとのキャプション (ギャラリー画像はプロンプトを自動クレンジング、アップロード画像は A1111 の interrogate で自動キャプション可)、目的別プリセット (キャラクター / 画風 / コンセプト)、SSE によるリアルタイム進捗 (ステージ・Epoch / Step・Loss・ETA) とキャンセル、完了後はワンクリックで画像生成フォームに適用できます。任意の [LoRA 学習のセットアップ](#-lora-学習のセットアップ-windows任意) が必要です。
+- **オリジナル LoRA を学習** (SD1.5 / SDXL) — 🧪 LoRA作成 モードで、ギャラリー画像 (「🧪 LoRA学習に追加」) と PC アップロードからデータセットを作成。画像ごとのキャプション (ギャラリー画像はプロンプトを自動クレンジング、アップロード画像は A1111 の interrogate で自動キャプション可)、目的別プリセット (キャラクター / 画風 / コンセプト)、SSE によるリアルタイム進捗 (ステージ・Epoch / Step・Loss・ETA) とキャンセル、完了後はワンクリックで画像生成フォームに適用できます。任意の [LoRA 学習のセットアップ](#-lora-学習のセットアップ-windows任意) が必要です。
 
 ### 🎨 UX
 
