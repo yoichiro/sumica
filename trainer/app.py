@@ -1,15 +1,18 @@
 import asyncio
+import binascii
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Literal
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -22,6 +25,8 @@ from trainer.core import (
     stage_kohya_dataset,
     validate_lora_name,
 )
+
+load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
 
 EPOCH_RE = re.compile(r"epoch\s+(\d+)/(\d+)", re.IGNORECASE)
 
@@ -38,14 +43,14 @@ app = FastAPI(title="Sumica LoRA Trainer")
 
 
 class TrainParams(BaseModel):
-    resolution: int = 1024
-    networkDim: int = 32
-    networkAlpha: int = 16
-    repeats: int = 10
-    epochs: int = 10
-    learningRate: float = 0.0001
+    resolution: int = Field(default=1024, ge=256, le=2048)
+    networkDim: int = Field(default=32, ge=1, le=256)
+    networkAlpha: int = Field(default=16, ge=1, le=256)
+    repeats: int = Field(default=10, ge=1, le=1000)
+    epochs: int = Field(default=10, ge=1, le=100)
+    learningRate: float = Field(default=0.0001, gt=0.0, le=1.0)
     optimizer: str = "Adafactor"
-    mixedPrecision: str = "bf16"
+    mixedPrecision: Literal["bf16", "fp16", "no"] = "bf16"
 
 
 class TrainImage(BaseModel):
@@ -55,9 +60,9 @@ class TrainImage(BaseModel):
 
 class TrainRequest(BaseModel):
     loraName: str
-    architecture: str
+    architecture: Literal["sd15", "sdxl"]
     baseModel: str
-    triggerWord: str
+    triggerWord: str = ""
     overwrite: bool = False
     params: TrainParams
     images: list[TrainImage] = Field(min_length=1)
@@ -67,27 +72,75 @@ def _env_path(name: str, default: str) -> Path:
     return Path(os.environ.get(name, default))
 
 
+def _resolve_python_bin(sd_scripts_dir: Path) -> str:
+    configured = os.environ.get("PYTHON_BIN", "").strip()
+    if configured:
+        return configured
+    for candidate in (
+        sd_scripts_dir / "venv" / "Scripts" / "python.exe",
+        sd_scripts_dir / "venv" / "bin" / "python",
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return sys.executable
+
+
 def _sse(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _terminate_proc_tree(proc: Any) -> None:
+async def _terminate_proc_tree(proc: Any) -> None:
     if proc is None or proc.returncode is not None:
         return
     if os.name == "nt" and getattr(proc, "pid", None):
         try:
-            subprocess.run(
+            res = await asyncio.to_thread(
+                subprocess.run,
                 ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
                 capture_output=True,
                 check=False,
             )
-            return
+            if res.returncode == 0:
+                return
         except OSError:
             pass
     try:
         proc.terminate()
     except ProcessLookupError:
-        pass
+        return
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=2.0)
+    except (asyncio.TimeoutError, TypeError):
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+
+
+async def _iter_proc_lines(stream: Any) -> AsyncIterator[str]:
+    buffer = ""
+    while True:
+        chunk = await stream.read(4096)
+        if not chunk:
+            break
+        buffer += chunk.decode("utf-8", errors="replace")
+        while True:
+            idx_r = buffer.find("\r")
+            idx_n = buffer.find("\n")
+            if idx_r == -1 and idx_n == -1:
+                break
+            if idx_r == -1:
+                idx = idx_n
+            elif idx_n == -1:
+                idx = idx_r
+            else:
+                idx = min(idx_r, idx_n)
+            line = buffer[:idx].strip()
+            buffer = buffer[idx + 1 :]
+            if line:
+                yield line
+    if buffer.strip():
+        yield buffer.strip()
 
 
 @app.get("/health")
@@ -105,9 +158,9 @@ def health() -> dict[str, Any]:
 
 
 @app.post("/cancel")
-def cancel() -> dict[str, bool]:
+async def cancel() -> dict[str, bool]:
     _state.cancel_requested = True
-    _terminate_proc_tree(_state.active_proc)
+    await _terminate_proc_tree(_state.active_proc)
     return {"success": True}
 
 
@@ -128,7 +181,7 @@ async def train(req: TrainRequest):
         lora_dir = _env_path("SD_LORA_OUTPUT_DIR", "./models/Lora")
         work_dir = _env_path("TRAINER_WORK_DIR", "./work")
         sd_scripts_dir = _env_path("SD_SCRIPTS_DIR", "./sd-scripts")
-        python_bin = os.environ.get("SD_SCRIPTS_PYTHON", "python")
+        python_bin = _resolve_python_bin(sd_scripts_dir)
 
         tmp_name = f"__tmp_{job_id}"
         tmp_output = lora_dir / f"{tmp_name}.safetensors"
@@ -159,13 +212,21 @@ async def train(req: TrainRequest):
             lora_dir.mkdir(parents=True, exist_ok=True)
             yield _sse({"type": "stage", "stage": "staging_dataset"})
 
-            train_data_dir = stage_kohya_dataset(
-                work_dir=work_dir,
-                job_id=job_id,
-                trigger_word=req.triggerWord,
-                repeats=req.params.repeats,
-                images=[item.model_dump() for item in req.images],
-            )
+            try:
+                train_data_dir = stage_kohya_dataset(
+                    work_dir=work_dir,
+                    job_id=job_id,
+                    trigger_word=req.triggerWord,
+                    repeats=req.params.repeats,
+                    images=[item.model_dump() for item in req.images],
+                )
+            except (ValueError, binascii.Error) as exc:
+                yield _sse({"type": "error", "code": "INVALID_REQUEST", "message": str(exc)})
+                return
+
+            if _state.cancel_requested:
+                yield _sse({"type": "cancelled"})
+                return
 
             cmd = build_sd_scripts_command({
                 "architecture": req.architecture,
@@ -184,12 +245,19 @@ async def train(req: TrainRequest):
                 "mixed_precision": req.params.mixedPrecision,
             })
 
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-            )
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                )
+            except OSError as exc:
+                yield _sse({"type": "error", "code": "TRAINING_FAILED", "message": str(exc)})
+                return
+
             _state.active_proc = proc
+            if _state.cancel_requested:
+                await _terminate_proc_tree(proc)
 
             current_epoch = 0
             total_epochs = req.params.epochs
@@ -199,55 +267,49 @@ async def train(req: TrainRequest):
             oom_detected = False
             last_error_line = ""
 
-            while proc.stdout is not None:
-                raw_line = await proc.stdout.readline()
-                if not raw_line:
-                    break
-                line = raw_line.decode("utf-8", errors="replace").strip()
-                if not line:
-                    continue
+            if proc.stdout is not None:
+                async for line in _iter_proc_lines(proc.stdout):
+                    if is_cuda_oom(line):
+                        oom_detected = True
+                        last_error_line = line
 
-                if is_cuda_oom(line):
-                    oom_detected = True
-                    last_error_line = line
+                    if "caching latents" in line.lower() and not emitted_caching:
+                        emitted_caching = True
+                        yield _sse({"type": "stage", "stage": "caching_latents"})
 
-                if "caching latents" in line.lower() and not emitted_caching:
-                    emitted_caching = True
-                    yield _sse({"type": "stage", "stage": "caching_latents"})
+                    epoch_match = EPOCH_RE.search(line)
+                    if epoch_match:
+                        current_epoch = int(epoch_match.group(1))
+                        total_epochs = int(epoch_match.group(2))
+                        if not emitted_training:
+                            emitted_training = True
+                            yield _sse({"type": "stage", "stage": "training"})
 
-                epoch_match = EPOCH_RE.search(line)
-                if epoch_match:
-                    current_epoch = int(epoch_match.group(1))
-                    total_epochs = int(epoch_match.group(2))
-                    if not emitted_training:
-                        emitted_training = True
-                        yield _sse({"type": "stage", "stage": "training"})
-
-                progress = parse_tqdm_progress(line)
-                if progress is not None:
-                    if not emitted_training:
-                        emitted_training = True
-                        yield _sse({"type": "stage", "stage": "training"})
-                    if training_start is None:
-                        training_start = time.monotonic()
-                    elapsed_sec = int(time.monotonic() - training_start)
-                    step = progress["step"]
-                    total_steps = progress["totalSteps"]
-                    eta_sec = (
-                        int(elapsed_sec * (total_steps - step) / step)
-                        if step > 0 and total_steps >= step
-                        else 0
-                    )
-                    yield _sse({
-                        "type": "progress",
-                        "epoch": current_epoch,
-                        "totalEpochs": total_epochs,
-                        "step": step,
-                        "totalSteps": total_steps,
-                        "loss": progress.get("loss"),
-                        "elapsedSec": elapsed_sec,
-                        "etaSec": eta_sec,
-                    })
+                    progress = parse_tqdm_progress(line)
+                    if progress is not None:
+                        if not emitted_training:
+                            emitted_training = True
+                            yield _sse({"type": "stage", "stage": "training"})
+                        if training_start is None:
+                            training_start = time.monotonic()
+                        elapsed_sec = int(time.monotonic() - training_start)
+                        step = progress["step"]
+                        total_steps = progress["totalSteps"]
+                        eta_sec = (
+                            int(elapsed_sec * (total_steps - step) / step)
+                            if step > 0 and total_steps >= step
+                            else 0
+                        )
+                        yield _sse({
+                            "type": "progress",
+                            "epoch": current_epoch,
+                            "totalEpochs": total_epochs,
+                            "step": step,
+                            "totalSteps": total_steps,
+                            "loss": progress.get("loss"),
+                            "elapsedSec": elapsed_sec,
+                            "etaSec": eta_sec,
+                        })
 
             returncode = await proc.wait()
 
@@ -286,3 +348,13 @@ async def train(req: TrainRequest):
             shutil.rmtree(job_work_dir, ignore_errors=True)
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        "trainer.app:app",
+        host="0.0.0.0",
+        port=int(os.environ.get("TRAINER_PORT", "7870")),
+    )

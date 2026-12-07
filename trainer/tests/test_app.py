@@ -68,7 +68,7 @@ def env_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("SD_LORA_OUTPUT_DIR", str(lora_dir))
     monkeypatch.setenv("TRAINER_WORK_DIR", str(work_dir))
     monkeypatch.setenv("SD_SCRIPTS_DIR", str(sd_scripts_dir))
-    monkeypatch.setenv("SD_SCRIPTS_PYTHON", "python")
+    monkeypatch.setenv("PYTHON_BIN", "python")
 
     trainer_app._state.busy = False
     trainer_app._state.cancel_requested = False
@@ -144,20 +144,15 @@ def _make_fake_process(lines: list[bytes], returncode: int = 0, on_wait=None):
     proc.pid = 9999
     proc.returncode = None
 
-    async def _readline_gen():
-        for line in lines:
-            yield line
+    chunks = list(lines)
 
-    gen = _readline_gen()
-
-    async def readline():
-        try:
-            return await gen.__anext__()
-        except StopAsyncIteration:
-            return b""
+    async def read(_n: int = 4096):
+        if chunks:
+            return chunks.pop(0)
+        return b""
 
     stdout = MagicMock()
-    stdout.readline = readline
+    stdout.read = read
     proc.stdout = stdout
 
     async def wait():
@@ -248,3 +243,71 @@ def test_train_happy_path_progress_atomic_rename_and_cleanup(env_dirs):
     assert final_file.read_bytes() == b"trained-lora"
     assert not any(p.name.startswith("__tmp_") for p in env_dirs["lora_dir"].iterdir())
     assert list(env_dirs["work_dir"].iterdir()) == []
+
+
+def test_train_parses_cr_delimited_tqdm_progress(env_dirs):
+    lines = [
+        b"epoch 1/1\r",
+        b"steps:  25%|##5       | 1/4 [00:05<00:15,  5.00s/it, avr_loss=0.1200]\r"
+        b"steps:  50%|#####     | 2/4 [00:10<00:10,  5.00s/it, avr_loss=0.0900]\r",
+    ]
+    captured_args: list[str] = []
+
+    def _write_tmp_output():
+        for cmd_arg in captured_args:
+            if cmd_arg.startswith("--output_name="):
+                out_name = cmd_arg.split("=", 1)[1]
+                (env_dirs["lora_dir"] / f"{out_name}.safetensors").write_bytes(b"ok")
+
+    fake_proc = _make_fake_process(lines, returncode=0, on_wait=_write_tmp_output)
+
+    async def _fake_exec(*args, **kwargs):
+        captured_args.extend(str(a) for a in args)
+        return fake_proc
+
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=_fake_exec):
+        client = TestClient(trainer_app.app)
+        res = client.post("/train", json=_make_payload())
+
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    progress_events = [e for e in events if e.get("type") == "progress"]
+    assert len(progress_events) == 2
+    assert progress_events[0]["step"] == 1
+    assert progress_events[1]["step"] == 2
+    assert events[-1]["type"] == "done"
+
+
+def test_train_cancel_emits_cancelled_and_cleans_up(env_dirs):
+    lines = [b"epoch 1/2\n"]
+    captured_args: list[str] = []
+
+    def _simulate_cancel():
+        for cmd_arg in captured_args:
+            if cmd_arg.startswith("--output_name="):
+                out_name = cmd_arg.split("=", 1)[1]
+                (env_dirs["lora_dir"] / f"{out_name}.safetensors").write_bytes(b"partial")
+        trainer_app._state.cancel_requested = True
+
+    fake_proc = _make_fake_process(lines, returncode=-15, on_wait=_simulate_cancel)
+
+    async def _fake_exec(*args, **kwargs):
+        captured_args.extend(str(a) for a in args)
+        return fake_proc
+
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=_fake_exec):
+        client = TestClient(trainer_app.app)
+        res = client.post("/train", json=_make_payload())
+
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    assert events[-1] == {"type": "cancelled"}
+    assert not any(p.name.startswith("__tmp_") for p in env_dirs["lora_dir"].iterdir())
+    assert not (env_dirs["lora_dir"] / "my_heroine_v1.safetensors").exists()
+    assert list(env_dirs["work_dir"].iterdir()) == []
+
+
+def test_train_rejects_invalid_architecture_with_422(env_dirs):
+    client = TestClient(trainer_app.app)
+    res = client.post("/train", json=_make_payload(architecture="flux"))
+    assert res.status_code == 422
