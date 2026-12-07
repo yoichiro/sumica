@@ -108,6 +108,7 @@ Google アカウントでサインインすることで、生成画像をあな�
    この venv はサイドカー自身を動かすためだけのものです。学習サブプロセスは手順 1 の `sd-scripts` の venv で動きます (下記 `PYTHON_BIN` 参照)。
 3. **`trainer/.env` を作成**: `trainer/.env.example` をコピーしてパスを編集します。
    ```env
+   TRAINER_HOST=127.0.0.1
    TRAINER_PORT=7870
    SD_SCRIPTS_DIR=C:\sd-scripts
    SD_MODELS_DIR=C:\stable-diffusion-webui\models\Stable-diffusion
@@ -115,6 +116,7 @@ Google アカウントでサインインすることで、生成画像をあな�
    TRAINER_WORK_DIR=C:\sumica-trainer-work
    PYTHON_BIN=
    ```
+   * `TRAINER_HOST` — トレーナーのバインドアドレス (既定 `127.0.0.1`)。トレーナーには認証がないためループバックのみに公開します。WSL2 が NAT モードの場合は Windows のループバックに届かないので `0.0.0.0` を設定し、`server/.env` の `LORA_TRAINER_URL` を Windows ホストの IP に向けてください (信頼できるネットワークでのみ)。
    * `SD_SCRIPTS_DIR` — 手順 1 の `sd-scripts` のチェックアウト先。
    * `SD_MODELS_DIR` — Web UI のチェックポイントフォルダ。ベースモデルはこのディレクトリ配下に限定して解決されます。
    * `SD_LORA_OUTPUT_DIR` — Web UI の `models/Lora` フォルダ。学習済み LoRA はここへ出力されます。

@@ -108,6 +108,7 @@ Sumica can train your own Stable Diffusion LoRA (SD1.5 / SDXL) from gallery imag
    This venv only runs the sidecar itself. The training subprocess uses the `sd-scripts` venv from step 1 (see `PYTHON_BIN` below).
 3. **Create `trainer/.env`** by copying `trainer/.env.example` and adjusting the paths:
    ```env
+   TRAINER_HOST=127.0.0.1
    TRAINER_PORT=7870
    SD_SCRIPTS_DIR=C:\sd-scripts
    SD_MODELS_DIR=C:\stable-diffusion-webui\models\Stable-diffusion
@@ -115,6 +116,7 @@ Sumica can train your own Stable Diffusion LoRA (SD1.5 / SDXL) from gallery imag
    TRAINER_WORK_DIR=C:\sumica-trainer-work
    PYTHON_BIN=
    ```
+   * `TRAINER_HOST` — bind address of the trainer (default `127.0.0.1`). The trainer has no authentication, so it listens on loopback only. WSL2 in NAT mode cannot reach the Windows loopback: set `0.0.0.0` there and point `LORA_TRAINER_URL` in `server/.env` at the Windows host IP (trusted networks only).
    * `SD_SCRIPTS_DIR` — the `sd-scripts` checkout from step 1.
    * `SD_MODELS_DIR` — the Web UI's checkpoint folder; base models are resolved strictly inside this directory.
    * `SD_LORA_OUTPUT_DIR` — the Web UI's `models/Lora` folder; finished LoRAs are written here.
