@@ -267,6 +267,8 @@ export function LoraTrainPanel({
               {t.loraTrain.resolution}
               <input
                 type="number"
+                className="input-field"
+                style={{ padding: '6px 8px', fontSize: '12px' }}
                 value={params.resolution}
                 disabled={training}
                 onChange={(e) => setParams({ ...params, resolution: Number(e.target.value) })}
@@ -276,6 +278,8 @@ export function LoraTrainPanel({
               {t.loraTrain.networkDim}
               <input
                 type="number"
+                className="input-field"
+                style={{ padding: '6px 8px', fontSize: '12px' }}
                 value={params.networkDim}
                 disabled={training}
                 onChange={(e) => setParams({ ...params, networkDim: Number(e.target.value) })}
@@ -285,6 +289,8 @@ export function LoraTrainPanel({
               {t.loraTrain.networkAlpha}
               <input
                 type="number"
+                className="input-field"
+                style={{ padding: '6px 8px', fontSize: '12px' }}
                 value={params.networkAlpha}
                 disabled={training}
                 onChange={(e) => setParams({ ...params, networkAlpha: Number(e.target.value) })}
@@ -294,6 +300,8 @@ export function LoraTrainPanel({
               {t.loraTrain.repeats}
               <input
                 type="number"
+                className="input-field"
+                style={{ padding: '6px 8px', fontSize: '12px' }}
                 value={params.repeats}
                 disabled={training}
                 onChange={(e) => setParams({ ...params, repeats: Number(e.target.value) })}
@@ -303,6 +311,8 @@ export function LoraTrainPanel({
               {t.loraTrain.epochs}
               <input
                 type="number"
+                className="input-field"
+                style={{ padding: '6px 8px', fontSize: '12px' }}
                 value={params.epochs}
                 disabled={training}
                 onChange={(e) => setParams({ ...params, epochs: Number(e.target.value) })}
@@ -312,6 +322,8 @@ export function LoraTrainPanel({
               {t.loraTrain.learningRate}
               <input
                 type="number"
+                className="input-field"
+                style={{ padding: '6px 8px', fontSize: '12px' }}
                 step="0.00001"
                 value={params.learningRate}
                 disabled={training}
@@ -321,6 +333,8 @@ export function LoraTrainPanel({
             <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
               {t.loraTrain.optimizer}
               <select
+                className="input-field"
+                style={{ padding: '6px 8px', fontSize: '12px' }}
                 value={params.optimizer}
                 disabled={training}
                 onChange={(e) => setParams({ ...params, optimizer: e.target.value as 'Adafactor' | 'AdamW8bit' })}
@@ -332,6 +346,8 @@ export function LoraTrainPanel({
             <label style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
               {t.loraTrain.mixedPrecision}
               <select
+                className="input-field"
+                style={{ padding: '6px 8px', fontSize: '12px' }}
                 value={params.mixedPrecision}
                 disabled={training}
                 onChange={(e) => setParams({ ...params, mixedPrecision: e.target.value as 'bf16' | 'fp16' })}

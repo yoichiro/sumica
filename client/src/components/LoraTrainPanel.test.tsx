@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { LoraTrainPanel } from './LoraTrainPanel';
 import { LoraDatasetPanel, type LoraDatasetItem } from './LoraDatasetPanel';
@@ -6,6 +6,9 @@ import type { LoraTrainParams } from '../utils/loraPresets';
 import { t } from '../i18n';
 
 describe('LoraTrainPanel', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   const baseProps = {
     loraName: 'my_heroine_v1',
     setLoraName: vi.fn(),
@@ -125,6 +128,54 @@ describe('LoraTrainPanel', () => {
     );
     expect(screen.getByText(t.loraTrain.loraExistsHint)).toBeInTheDocument();
   });
+
+  it('disables start button and shows noBaseModels when availableModels is empty', () => {
+    render(<LoraTrainPanel {...baseProps} baseModel="" availableModels={[]} />);
+    expect(screen.getByTestId('lora-train-start-btn')).toBeDisabled();
+    expect(screen.getByText(t.loraTrain.noBaseModels)).toBeInTheDocument();
+  });
+
+  it('safely renders progress when loss and etaSec are null', () => {
+    render(
+      <LoraTrainPanel
+        {...baseProps}
+        training={true}
+        stage="caching_latents"
+        progress={{
+          epoch: 1,
+          totalEpochs: 10,
+          step: 0,
+          totalSteps: 100,
+          loss: null,
+          elapsedSec: 5,
+          etaSec: null,
+        }}
+      />
+    );
+    expect(screen.getByText(/ETA --/)).toBeInTheDocument();
+    expect(screen.queryByText(/loss:/)).not.toBeInTheDocument();
+  });
+
+  it('fires onStart and onCancel callbacks', () => {
+    const onStart = vi.fn();
+    const onCancel = vi.fn();
+    const { rerender } = render(<LoraTrainPanel {...baseProps} onStart={onStart} />);
+    fireEvent.click(screen.getByTestId('lora-train-start-btn'));
+    expect(onStart).toHaveBeenCalledTimes(1);
+
+    rerender(<LoraTrainPanel {...baseProps} training={true} onCancel={onCancel} />);
+    fireEvent.click(screen.getByTestId('lora-train-cancel-btn'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('expands Advanced Settings and updates params on change', () => {
+    const setParams = vi.fn();
+    render(<LoraTrainPanel {...baseProps} setParams={setParams} />);
+    fireEvent.click(screen.getByText(new RegExp(t.loraTrain.advancedSettings)));
+    const epochsInput = screen.getByLabelText(t.loraTrain.epochs);
+    fireEvent.change(epochsInput, { target: { value: '15' } });
+    expect(setParams).toHaveBeenCalledWith(expect.objectContaining({ epochs: 15 }));
+  });
 });
 
 describe('LoraDatasetPanel', () => {
@@ -195,6 +246,96 @@ describe('LoraDatasetPanel', () => {
     );
     fireEvent.click(screen.getByText(t.loraTrain.dropzoneText));
     expect(clickSpy).toHaveBeenCalledTimes(1);
-    clickSpy.mockRestore();
+  });
+
+  it('passes a snapshot File[] to onUploadFiles and resets input value', () => {
+    const onUploadFiles = vi.fn();
+    const { container } = render(
+      <LoraDatasetPanel
+        items={[]}
+        interrogateModel="deepdanbooru"
+        setInterrogateModel={vi.fn()}
+        disabled={false}
+        onUploadFiles={onUploadFiles}
+        onUpdateCaption={vi.fn()}
+        onRemoveItem={vi.fn()}
+        onClearAll={vi.fn()}
+        onAutoCaptionOne={vi.fn()}
+        onAutoCaptionEmpty={vi.fn()}
+      />
+    );
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['png'], 'sample.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(onUploadFiles).toHaveBeenCalledTimes(1);
+    expect(Array.isArray(onUploadFiles.mock.calls[0][0])).toBe(true);
+    expect(onUploadFiles.mock.calls[0][0]).toEqual([file]);
+    expect(input.value).toBe('');
+  });
+
+  it('fires interactive callbacks and respects disabled/loading states', () => {
+    const onRemoveItem = vi.fn();
+    const onClearAll = vi.fn();
+    const onAutoCaptionOne = vi.fn();
+    const onAutoCaptionEmpty = vi.fn();
+    const setInterrogateModel = vi.fn();
+    const loadingItems: LoraDatasetItem[] = [
+      ...sampleItems,
+      {
+        id: 'item-2',
+        source: 'upload',
+        previewUrl: 'data:image/png;base64,def',
+        caption: '',
+        captionStatus: 'loading',
+      },
+    ];
+    const { rerender } = render(
+      <LoraDatasetPanel
+        items={loadingItems}
+        interrogateModel="deepdanbooru"
+        setInterrogateModel={setInterrogateModel}
+        disabled={false}
+        onUploadFiles={vi.fn()}
+        onUpdateCaption={vi.fn()}
+        onRemoveItem={onRemoveItem}
+        onClearAll={onClearAll}
+        onAutoCaptionOne={onAutoCaptionOne}
+        onAutoCaptionEmpty={onAutoCaptionEmpty}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(t.loraTrain.interrogateModel), { target: { value: 'clip' } });
+    expect(setInterrogateModel).toHaveBeenCalledWith('clip');
+
+    fireEvent.click(screen.getByText(t.loraTrain.autoCaptionAll));
+    expect(onAutoCaptionEmpty).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText(t.loraTrain.clearDataset));
+    expect(onClearAll).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText(t.loraTrain.autoCaptionOne));
+    expect(onAutoCaptionOne).toHaveBeenCalledWith('item-1');
+
+    expect(screen.getByText('...')).toBeDisabled();
+
+    fireEvent.click(screen.getAllByLabelText('Remove')[0]);
+    expect(onRemoveItem).toHaveBeenCalledWith('item-1');
+
+    rerender(
+      <LoraDatasetPanel
+        items={loadingItems}
+        interrogateModel="deepdanbooru"
+        setInterrogateModel={setInterrogateModel}
+        disabled={true}
+        onUploadFiles={vi.fn()}
+        onUpdateCaption={vi.fn()}
+        onRemoveItem={onRemoveItem}
+        onClearAll={onClearAll}
+        onAutoCaptionOne={onAutoCaptionOne}
+        onAutoCaptionEmpty={onAutoCaptionEmpty}
+      />
+    );
+    expect(screen.getByText(t.loraTrain.autoCaptionAll)).toBeDisabled();
+    expect(screen.getByText(t.loraTrain.clearDataset)).toBeDisabled();
   });
 });

@@ -47,7 +47,7 @@ export function LoraDatasetPanel({
     e.preventDefault();
     setDragging(false);
     if (disabled || !e.dataTransfer.files.length) return;
-    onUploadFiles(e.dataTransfer.files);
+    onUploadFiles(Array.from(e.dataTransfer.files));
   };
 
   return (
@@ -60,10 +60,11 @@ export function LoraDatasetPanel({
           <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
             {t.loraTrain.interrogateModel}
             <select
+              className="input-field"
               value={interrogateModel}
               onChange={(e) => setInterrogateModel(e.target.value as 'deepdanbooru' | 'clip')}
               disabled={disabled}
-              style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '12px' }}
+              style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '12px', width: 'auto' }}
             >
               <option value="deepdanbooru">DeepDanbooru</option>
               <option value="clip">CLIP</option>
@@ -135,7 +136,7 @@ export function LoraDatasetPanel({
         style={{ display: 'none' }}
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            onUploadFiles(e.target.files);
+            onUploadFiles(Array.from(e.target.files));
             e.target.value = '';
           }
         }}
