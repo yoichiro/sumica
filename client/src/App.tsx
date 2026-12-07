@@ -13,6 +13,22 @@ import { VideoBatchGenerationModal } from './components/VideoBatchGenerationModa
 import { PreviewPanel } from './components/PreviewPanel';
 import { HistoryGallery } from './components/HistoryGallery';
 import { ControlPanel } from './components/ControlPanel';
+import { LoraDatasetPanel, type LoraDatasetItem } from './components/LoraDatasetPanel';
+import {
+  LoraTrainPanel,
+  type LoraTrainProgressState,
+  type LoraCompletedInfo,
+  type LoraTrainErrorInfo,
+} from './components/LoraTrainPanel';
+import type { MediaMode } from './components/MediaModeToggle';
+import { cleanPromptForCaption } from './utils/loraCaption';
+import {
+  getLoraPresetParams,
+  parseLoraSseEvents,
+  type LoraPresetKind,
+  type LoraTrainParams,
+  type LoraTrainStage,
+} from './utils/loraPresets';
 import { GenerationBadge } from './components/GenerationBadge';
 import { applyGalleryFilters, computeAspectRatio, deriveFilterOptions, type GalleryFilters } from './components/galleryFilters';
 import {
@@ -1069,6 +1085,412 @@ function App() {
   const removeVideoSourceImageAt = (idx: number) => {
     setVideoSourceImages((prev) => prev.filter((_, i) => i !== idx));
   };
+
+  // --- LoRA Training mode state ---
+  const [loraMode, setLoraMode] = useState(false);
+  const [loraDataset, setLoraDataset] = useState<LoraDatasetItem[]>([]);
+  const [loraName, setLoraName] = useState('');
+  const [loraTrainArch, setLoraTrainArch] = useState<Architecture>('sdxl');
+  const [loraTrainBaseModel, setLoraTrainBaseModel] = useState('');
+  const [loraTriggerWord, setLoraTriggerWord] = useState('');
+  const [loraOverwrite, setLoraOverwrite] = useState(false);
+  const [loraTrainPreset, setLoraTrainPreset] = useState<LoraPresetKind>('character');
+  const [loraTrainParams, setLoraTrainParams] = useState<LoraTrainParams>(() =>
+    getLoraPresetParams('sdxl', 'character'),
+  );
+  const [loraInterrogateModel, setLoraInterrogateModel] = useState<'deepdanbooru' | 'clip'>('deepdanbooru');
+  const [loraTraining, setLoraTraining] = useState(false);
+  const [loraTrainStage, setLoraTrainStage] = useState<LoraTrainStage | null>(null);
+  const [loraTrainProgress, setLoraTrainProgress] = useState<LoraTrainProgressState | null>(null);
+  const [loraCompleted, setLoraCompleted] = useState<LoraCompletedInfo | null>(null);
+  const [loraTrainError, setLoraTrainError] = useState<LoraTrainErrorInfo | null>(null);
+
+  const loraDatasetRef = useRef<LoraDatasetItem[]>([]);
+  const autoCaptionAllRunningRef = useRef(false);
+  // Cancel plumbing for the /lora-train/start request: the ref survives the
+  // async image preparation, and the controller aborts the fetch until the
+  // response stream has opened (after that the server relays the cancel).
+  const loraCancelRequestedRef = useRef(false);
+  const loraStartAbortRef = useRef<AbortController | null>(null);
+  const loraStreamOpenRef = useRef(false);
+  loraDatasetRef.current = loraDataset;
+
+  useEffect(() => {
+    return () => {
+      for (const item of loraDatasetRef.current) {
+        if (item.source === 'upload') {
+          URL.revokeObjectURL(item.previewUrl);
+        }
+      }
+    };
+  }, []);
+
+  const enterImageMode = () => {
+    setVideoMode(false);
+    setLoraMode(false);
+  };
+
+  const enterVideoMode = () => {
+    setLoraMode(false);
+    setVideoMode(true);
+  };
+
+  const enterLoraMode = () => {
+    setVideoMode(false);
+    setLoraMode(true);
+  };
+
+  const handleChangeMode = (mode: MediaMode) => {
+    if (mode === 'video') enterVideoMode();
+    else if (mode === 'lora') enterLoraMode();
+    else enterImageMode();
+  };
+
+  const availableLoraBaseModels = useMemo(
+    () => sdModels.filter((m) => m.type === loraTrainArch).map((m) => m.title),
+    [sdModels, loraTrainArch],
+  );
+
+  useEffect(() => {
+    if (availableLoraBaseModels.length === 0) {
+      if (loraTrainBaseModel) setLoraTrainBaseModel('');
+      return;
+    }
+    if (!availableLoraBaseModels.includes(loraTrainBaseModel)) {
+      setLoraTrainBaseModel(availableLoraBaseModels[0]);
+    }
+  }, [availableLoraBaseModels, loraTrainBaseModel]);
+
+  const handleSelectLoraPreset = (preset: LoraPresetKind) => {
+    setLoraTrainPreset(preset);
+    setLoraTrainParams(getLoraPresetParams(loraTrainArch, preset));
+  };
+
+  const handleChangeLoraArch = (arch: Architecture) => {
+    setLoraTrainArch(arch);
+    setLoraTrainParams(getLoraPresetParams(arch, loraTrainPreset));
+  };
+
+  const handleAddToLoraDataset = (items: GenerationData[]) => {
+    const eligible = items.filter((r) => (r.mediaType ?? 'image') === 'image');
+    const existingIds = new Set(loraDatasetRef.current.map((d) => d.id));
+    const added: LoraDatasetItem[] = [];
+
+    for (const r of eligible) {
+      const id = r.id ?? r.imageUrl;
+      if (!id || existingIds.has(id)) continue;
+      existingIds.add(id);
+      added.push({
+        id,
+        source: 'gallery',
+        previewUrl: r.thumbnailUrl ?? r.imageUrl,
+        fullImageUrl: r.imageUrl,
+        caption: cleanPromptForCaption(r.enhancedPrompt || r.originalPrompt || ''),
+        captionStatus: 'idle',
+      });
+    }
+
+    if (added.length === 0) {
+      addToast(t.loraTrain.stagedNothingToast, 'success');
+      return;
+    }
+
+    setLoraDataset((prev) => [...prev, ...added]);
+    addToast(t.loraTrain.stagedToast(added.length), 'success');
+  };
+
+  const handleUploadLoraFiles = (files: FileList | File[]) => {
+    const acceptedTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+    const added: LoraDatasetItem[] = [];
+    for (const file of Array.from(files)) {
+      if (!acceptedTypes.has(file.type) && !/\.(png|jpe?g|webp)$/i.test(file.name)) {
+        continue;
+      }
+      added.push({
+        id: crypto.randomUUID(),
+        source: 'upload',
+        previewUrl: URL.createObjectURL(file),
+        file,
+        caption: '',
+        captionStatus: 'idle',
+      });
+    }
+    if (added.length > 0) {
+      setLoraDataset((prev) => [...prev, ...added]);
+    }
+  };
+
+  const handleRemoveLoraItem = (id: string) => {
+    setLoraDataset((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target?.source === 'upload') {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  const handleClearLoraDataset = () => {
+    for (const item of loraDatasetRef.current) {
+      if (item.source === 'upload') {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    }
+    setLoraDataset([]);
+  };
+
+  const handleUpdateLoraCaption = (id: string, caption: string) => {
+    setLoraDataset((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, caption } : item)),
+    );
+  };
+
+  const blobToDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(reader.error ?? new Error('Failed to read file'));
+      reader.readAsDataURL(blob);
+    });
+
+  const itemToBase64 = async (item: LoraDatasetItem): Promise<string> => {
+    if (item.source === 'upload' && item.file) {
+      return blobToDataUrl(item.file);
+    }
+    const rawUrl = item.fullImageUrl ?? item.previewUrl;
+    const fetchUrl = rawUrl.startsWith('https://firebasestorage.googleapis.com/')
+      ? `${API_BASE}/download-proxy?url=${encodeURIComponent(rawUrl)}`
+      : rawUrl;
+    const res = await fetch(fetchUrl);
+    if (!res.ok) {
+      throw new Error(`Failed to fetch image: ${res.status}`);
+    }
+    const blob = await res.blob();
+    return blobToDataUrl(blob);
+  };
+
+  const handleAutoCaptionOne = async (id: string) => {
+    const target = loraDatasetRef.current.find((item) => item.id === id);
+    if (!target || target.captionStatus === 'loading') return;
+    // Remember the caption at request start so an edit made while the
+    // interrogation is in flight is never overwritten by its result.
+    const captionAtStart = target.caption;
+
+    setLoraDataset((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, captionStatus: 'loading' } : item)),
+    );
+
+    try {
+      const image = await itemToBase64(target);
+      const res = await fetch(`${API_BASE}/lora-train/caption`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image, model: loraInterrogateModel }),
+      });
+      if (!res.ok) {
+        throw new Error(`Caption failed (${res.status})`);
+      }
+      const data = (await res.json()) as { caption?: string };
+      setLoraDataset((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                caption:
+                  item.caption === captionAtStart ? (data.caption ?? item.caption) : item.caption,
+                captionStatus: 'done',
+              }
+            : item,
+        ),
+      );
+    } catch {
+      setLoraDataset((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, captionStatus: 'error' } : item)),
+      );
+    }
+  };
+
+  const handleAutoCaptionEmpty = async () => {
+    if (autoCaptionAllRunningRef.current) return;
+    autoCaptionAllRunningRef.current = true;
+    try {
+      const emptyItems = loraDatasetRef.current.filter((item) => !item.caption.trim());
+      for (const item of emptyItems) {
+        await handleAutoCaptionOne(item.id);
+      }
+    } finally {
+      autoCaptionAllRunningRef.current = false;
+    }
+  };
+
+  const handleStartLoraTrain = async () => {
+    loraCancelRequestedRef.current = false;
+    const abortController = new AbortController();
+    loraStartAbortRef.current = abortController;
+    loraStreamOpenRef.current = false;
+    let terminalEventSeen = false;
+    setLoraTraining(true);
+    setLoraCompleted(null);
+    setLoraTrainError(null);
+    setLoraTrainProgress(null);
+    setLoraTrainStage(null);
+
+    try {
+      const images = await Promise.all(
+        loraDatasetRef.current.map(async (item) => ({
+          image: await itemToBase64(item),
+          caption: item.caption,
+        })),
+      );
+
+      if (loraCancelRequestedRef.current) {
+        addToast(t.loraTrain.cancelledToast, 'success');
+        return;
+      }
+
+      const res = await fetch(`${API_BASE}/lora-train/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: abortController.signal,
+        body: JSON.stringify({
+          loraName,
+          architecture: loraTrainArch,
+          baseModel: loraTrainBaseModel,
+          triggerWord: loraTriggerWord,
+          overwrite: loraOverwrite,
+          params: loraTrainParams,
+          images,
+        }),
+      });
+
+      if (!res.ok) {
+        let code = 'TRAIN_START_FAILED';
+        let message = `HTTP ${res.status}`;
+        try {
+          const errJson = (await res.json()) as { code?: string; error?: string; message?: string };
+          code = errJson.code ?? code;
+          message = errJson.error ?? errJson.message ?? message;
+        } catch {
+          // ignore JSON parse failure
+        }
+        setLoraTrainError({ code, message });
+        addToast(t.loraTrain.failedToast(message), 'error');
+        return;
+      }
+
+      const reader = res.body?.getReader();
+      if (!reader) {
+        throw new Error('Missing response stream');
+      }
+      loraStreamOpenRef.current = true;
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const { events, remainder } = parseLoraSseEvents(buffer);
+        buffer = remainder;
+
+        for (const ev of events) {
+          if (ev.type === 'stage') {
+            setLoraTrainStage(ev.stage);
+          } else if (ev.type === 'progress') {
+            setLoraTrainProgress({
+              step: ev.step,
+              totalSteps: ev.totalSteps,
+              epoch: ev.epoch,
+              totalEpochs: ev.totalEpochs,
+              loss: ev.loss,
+              elapsedSec: ev.elapsedSec,
+              etaSec: ev.etaSec,
+            });
+          } else if (ev.type === 'done') {
+            terminalEventSeen = true;
+            setLoraCompleted({
+              loraName: ev.loraName,
+              filename: ev.filename,
+              architecture: ev.architecture,
+              triggerWord: ev.triggerWord,
+            });
+            await fetchSdLoras();
+            addToast(t.loraTrain.doneTitle(ev.loraName), 'success');
+          } else if (ev.type === 'cancelled') {
+            terminalEventSeen = true;
+            addToast(t.loraTrain.cancelledToast, 'success');
+          } else if (ev.type === 'error') {
+            terminalEventSeen = true;
+            setLoraTrainError({ code: ev.code, message: ev.message });
+            addToast(t.loraTrain.failedToast(ev.message), 'error');
+          }
+        }
+      }
+
+      if (!terminalEventSeen) {
+        // The stream closed without done / cancelled / error: surface it.
+        if (loraCancelRequestedRef.current) {
+          addToast(t.loraTrain.cancelledToast, 'success');
+        } else {
+          const message = t.loraTrain.streamEndedMessage;
+          setLoraTrainError({ code: 'TRAIN_STREAM_ENDED', message });
+          addToast(t.loraTrain.failedToast(message), 'error');
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        // Aborted by handleCancelLoraTrain before the stream opened.
+        addToast(t.loraTrain.cancelledToast, 'success');
+      } else {
+        const message = err instanceof Error ? err.message : String(err);
+        setLoraTrainError({ code: 'TRAIN_STREAM_ERROR', message });
+        addToast(t.loraTrain.failedToast(message), 'error');
+      }
+    } finally {
+      if (loraStartAbortRef.current === abortController) {
+        loraStartAbortRef.current = null;
+      }
+      loraStreamOpenRef.current = false;
+      setLoraTraining(false);
+    }
+  };
+
+  const handleCancelLoraTrain = async () => {
+    loraCancelRequestedRef.current = true;
+    // Before the stream opens nothing server-side is cancellable yet, so abort
+    // the pending request (the server then cancels the trainer on disconnect).
+    // Once it has opened, the POST below stops the running job.
+    const controller = loraStartAbortRef.current;
+    if (controller && !loraStreamOpenRef.current) {
+      controller.abort();
+    }
+    try {
+      await fetch(`${API_BASE}/lora-train/cancel`, { method: 'POST' });
+    } catch {
+      // ignore network error on cancel
+    }
+  };
+
+  const handleUseTrainedLora = () => {
+    if (!loraCompleted) return;
+    setLoraMode(false);
+    setVideoMode(false);
+    setModelTypeFilter(loraCompleted.architecture);
+    if (loraCompleted.triggerWord) {
+      localStorage.setItem(
+        `sumica.loraKeywords.${loraCompleted.loraName}`,
+        loraCompleted.triggerWord,
+      );
+    }
+    setSelectedLoras([
+      {
+        name: loraCompleted.loraName,
+        weight: 0.8,
+        keywords: loraCompleted.triggerWord,
+      },
+    ]);
+  };
   // Single natural-language input the user types in the video form. When empty
   // the video-generation flow skips LM Studio entirely and sends only
   // VIDEO_POSITIVE_PREFIX / VIDEO_NEGATIVE_PREFIX to ComfyUI. When non-empty
@@ -1407,6 +1829,7 @@ function App() {
   // guard is what keeps "d" inside the prompt textarea from wiping the day's
   // selection.
   useEffect(() => {
+    if (loraMode) return;
     if (rightTab !== 'gallery') return;
     if (selectedIds.size === 0) return;
     if (lightboxUrl) return;         // lightbox owns its own keymap
@@ -1421,7 +1844,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rightTab, selectedIds, lightboxUrl, showDeleteConfirm]);
+  }, [loraMode, rightTab, selectedIds, lightboxUrl, showDeleteConfirm]);
 
   // Track OS fullscreen state to swap the toggle icon.
   useEffect(() => {
@@ -2759,6 +3182,57 @@ function App() {
         overflow: 'hidden',
         minHeight: 0
       }}>
+        {loraMode ? (
+          <>
+            {/* LoraTrainPanel scrolls internally and pins its Start button, like ControlPanel */}
+            <div style={{ minHeight: 0 }}>
+              <LoraTrainPanel
+                loraName={loraName}
+                setLoraName={setLoraName}
+                architecture={loraTrainArch}
+                setArchitecture={handleChangeLoraArch}
+                baseModel={loraTrainBaseModel}
+                setBaseModel={setLoraTrainBaseModel}
+                availableModels={availableLoraBaseModels}
+                triggerWord={loraTriggerWord}
+                setTriggerWord={setLoraTriggerWord}
+                overwrite={loraOverwrite}
+                setOverwrite={setLoraOverwrite}
+                preset={loraTrainPreset}
+                onSelectPreset={handleSelectLoraPreset}
+                params={loraTrainParams}
+                setParams={setLoraTrainParams}
+                captioning={loraDataset.some((item) => item.captionStatus === 'loading')}
+                datasetCount={loraDataset.length}
+                training={loraTraining}
+                trainerConnected={Boolean(health?.loraTrainer?.connected)}
+                stage={loraTrainStage}
+                progress={loraTrainProgress}
+                completedLora={loraCompleted}
+                errorInfo={loraTrainError}
+                onStart={handleStartLoraTrain}
+                onCancel={handleCancelLoraTrain}
+                onUseTrainedLora={handleUseTrainedLora}
+                onChangeMode={handleChangeMode}
+              />
+            </div>
+            <div style={{ minHeight: 0, overflowY: 'auto' }}>
+              <LoraDatasetPanel
+                items={loraDataset}
+                disabled={loraTraining}
+                interrogateModel={loraInterrogateModel}
+                setInterrogateModel={setLoraInterrogateModel}
+                onUploadFiles={handleUploadLoraFiles}
+                onRemoveItem={handleRemoveLoraItem}
+                onClearAll={handleClearLoraDataset}
+                onUpdateCaption={handleUpdateLoraCaption}
+                onAutoCaptionOne={handleAutoCaptionOne}
+                onAutoCaptionEmpty={handleAutoCaptionEmpty}
+              />
+            </div>
+          </>
+        ) : (
+          <>
         <ControlPanel
           prompt={prompt}
           setPrompt={setPrompt}
@@ -2837,7 +3311,7 @@ function App() {
           onClearLoadedEnhanced={clearLoadedEnhanced}
           // Video-mode state and handlers (Task 5, Plan 2).
           videoMode={videoMode}
-          setVideoMode={setVideoMode}
+          onChangeMode={handleChangeMode}
           videoSourceImages={videoSourceImages}
           onRemoveVideoSourceAt={removeVideoSourceImageAt}
           onClearVideoSources={() => setVideoSourceImages([])}
@@ -2974,6 +3448,7 @@ function App() {
               onToggleFavorite={toggleFavorite}
               onRequestDelete={requestDelete}
               onStageVideoSources={handleStageVideoSourcesForSelectedIds}
+              onAddToLoraDataset={handleAddToLoraDataset}
               onOpenLightbox={openLightbox}
               onOpenInPreview={openInPreview}
               morphSourceKey={morphSourceKey}
@@ -2990,6 +3465,8 @@ function App() {
           )}
           </div>
         </section>
+          </>
+        )}
       </main>
 
       {/* LIGHTBOX: enlarged image */}
@@ -3024,6 +3501,7 @@ function App() {
         isFullscreen={isFullscreen}
         onToggleFullscreen={toggleFullscreen}
         onOpenVideoForm={() => { if (lightboxMeta) handleOpenVideoForm(lightboxMeta); }}
+        onAddToLoraDataset={() => { if (lightboxMeta) handleAddToLoraDataset([lightboxMeta]); }}
         onOpenChildVideos={handleOpenChildVideos}
         onOpenParentImage={handleOpenParentImage}
         childVideoCount={lightboxChildVideoCount}

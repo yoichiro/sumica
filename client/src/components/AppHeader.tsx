@@ -6,6 +6,7 @@ export interface HealthStatus {
   lmStudio: { connected: boolean; model: string | null; error: string | null };
   stableDiffusion: { connected: boolean; error: string | null };
   comfyui: { connected: boolean; error: string | null };
+  loraTrainer?: { connected: boolean; busy?: boolean; error: string | null };
 }
 
 // Top-right connection indicator for a single upstream service.
@@ -142,7 +143,7 @@ export function AppHeader({ user, cloudActive, health, healthChecking, onSignInE
           <div style={{ width: '2px', height: '12px', background: 'var(--panel-border)' }}></div>
 
           {/* LM Studio Status (live health check). Model name is intentionally
-              not surfaced here — the header row has three services now, so a
+              not surfaced here — the header row has four services now, so a
               per-service detail line would blow out the horizontal budget. */}
           <ServiceStatusBadge
             label={t.header.lmStudioLabel}
@@ -166,6 +167,15 @@ export function AppHeader({ user, cloudActive, health, healthChecking, onSignInE
             label={t.header.comfyuiLabel}
             checking={healthChecking && !health}
             connected={!!health?.comfyui.connected}
+          />
+
+          <div style={{ width: '2px', height: '12px', background: 'var(--panel-border)' }}></div>
+
+          {/* LoRA Trainer Status */}
+          <ServiceStatusBadge
+            label="LoRA Trainer"
+            checking={healthChecking && !health}
+            connected={Boolean(health?.loraTrainer?.connected)}
           />
         </div>
       </div>

@@ -16,6 +16,7 @@ import {
   type Architecture,
 } from './presets';
 import RankingPanel from './RankingPanel';
+import { MediaModeToggle, type MediaMode } from './MediaModeToggle';
 import { AspectRatioRect } from './AspectRatioRect';
 import type { RankingRollup, RankedRecipe } from '../utils/rankingAnalysis';
 
@@ -129,10 +130,11 @@ export interface ControlPanelProps {
   onClearLoadedEnhanced: () => void;
 
   // Media type mode toggle — Image (default SD form above) vs Video (ComfyUI
-  // i2v form below). When videoMode is true, the entire Image-mode form is
-  // hidden and the Video form renders instead.
+  // i2v form below) vs LoRA (swaps the whole column for LoraTrainPanel). When
+  // videoMode is true, the entire Image-mode form is hidden and the Video form
+  // renders instead.
   videoMode: boolean;
-  setVideoMode: (v: boolean) => void;
+  onChangeMode: (mode: MediaMode) => void;
 
   // Source image chosen via Lightbox → 🎬 動画にする. Read-only in this form —
   // only its thumbnail is displayed.
@@ -181,32 +183,8 @@ export function ControlPanel(p: ControlPanelProps) {
       overflow: 'hidden',
       height: '100%'
     }}>
-      {/* Media type mode toggle — Image (default form) vs Video (ComfyUI i2v) */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
-        {(['image', 'video'] as const).map((mode) => {
-          const active = (mode === 'video') === p.videoMode;
-          return (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => p.setVideoMode(mode === 'video')}
-              style={{
-                flex: 1,
-                padding: '8px',
-                borderRadius: '8px',
-                border: active ? '2px solid var(--pop-blue)' : '2px solid var(--panel-border)',
-                background: active ? 'var(--pop-blue)' : 'var(--panel-bg)',
-                color: active ? '#fff' : 'var(--text-secondary)',
-                fontWeight: 800,
-                fontSize: '13px',
-                cursor: 'pointer',
-              }}
-            >
-              {mode === 'image' ? t.controlPanel.modeImage : t.controlPanel.modeVideo}
-            </button>
-          );
-        })}
-      </div>
+      {/* Media type mode toggle — Image / Video / LoRA */}
+      <MediaModeToggle mode={p.videoMode ? 'video' : 'image'} onChange={p.onChangeMode} />
 
       {!p.videoMode && (
       <form onSubmit={p.onGenerate} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>

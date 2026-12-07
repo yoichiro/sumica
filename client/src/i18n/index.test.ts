@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { resolveLocale } from './index';
+import { ja } from './ja';
+import { en } from './en';
 
 // Save/restore the mocked window.location and navigator across tests.
 let originalLocation: Location;
@@ -71,5 +73,31 @@ describe('resolveLocale', () => {
   it('handles uppercase navigator.language ("JA-JP")', () => {
     mockEnv('', 'JA-JP');
     expect(resolveLocale()).toBe('ja');
+  });
+});
+
+describe('loraTrain dictionary', () => {
+  it('has matching loraTrain keys in ja and en', () => {
+    expect(Object.keys(ja.loraTrain).sort()).toEqual(Object.keys(en.loraTrain).sort());
+    expect(Object.keys(ja.loraTrain.stages).sort()).toEqual(Object.keys(en.loraTrain.stages).sort());
+  });
+
+  it('formats dynamic loraTrain strings in ja and en', () => {
+    expect(ja.loraTrain.lowImageCountWarning(1)).toContain('1 枚');
+    expect(en.loraTrain.lowImageCountWarning(1)).toContain('1 image ');
+    expect(en.loraTrain.lowImageCountWarning(3)).toContain('3 images ');
+    expect(ja.loraTrain.progressLine(1, 10, 5, 100)).toContain('1/10');
+    expect(en.loraTrain.progressLine(1, 10, 5, 100)).toContain('5/100');
+    expect(ja.loraTrain.stagedToast(1)).toContain('1枚');
+    expect(en.loraTrain.stagedToast(1)).toContain('1 image ');
+    expect(en.loraTrain.stagedToast(2)).toContain('2 images ');
+  });
+});
+
+describe('loraTrain.failedToast', () => {
+  it.each([['ja', ja], ['en', en]] as const)('%s keeps only the first line of a multi-line trainer error', (_locale, dict) => {
+    const toast = dict.loraTrain.failedToast("ModuleNotFoundError: No module named 'bitsandbytes'\n\nTraceback ...\n  File x");
+    expect(toast).toContain("No module named 'bitsandbytes'");
+    expect(toast).not.toContain('Traceback');
   });
 });

@@ -40,3 +40,13 @@ pnpm-debug.log*
 
 # Git worktrees
 .worktrees/
+
+# Superpowers SDD scratch files
+.superpowers/
+
+# Python trainer virtualenvs and caches
+trainer/.venv/
+trainer/.venv-win/
+__pycache__/
+*.pyc
+.pytest_cache/

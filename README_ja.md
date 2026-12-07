@@ -84,6 +84,61 @@ Google アカウントでサインインすることで、生成画像をあな�
 
 ---
 
+## 🧪 LoRA 学習のセットアップ (Windows・任意)
+
+ギャラリー画像や手元の画像から、オリジナルの Stable Diffusion LoRA (SD1.5 / SDXL) を Sumica 内で学習できます。学習は **Windows ホスト側**で動く小さな FastAPI サイドカー (`trainer/`) が [`kohya-ss/sd-scripts`](https://github.com/kohya-ss/sd-scripts) をラップして実行します。この機能が不要な場合は、このセクションは読み飛ばして構いません。
+
+> **任意機能です:** trainer が停止していても `/api/health` が `loraTrainer` を未接続として報告するだけ (ヘッダーの **LoRA Trainer** バッジが赤くなり「LoRA Trainer 未接続」と表示されます) で、画像生成・動画生成には一切影響しません。
+
+1. **`kohya-ss/sd-scripts` をインストール** (Windows 上、専用の仮想環境):
+   ```powershell
+   git clone https://github.com/kohya-ss/sd-scripts C:\sd-scripts
+   cd C:\sd-scripts
+   python -m venv venv
+   .\venv\Scripts\activate
+   # sd-scripts の README に従い、PyTorch (CUDA 版) をインストールしてから requirements をインストール
+   pip install -r requirements.txt
+   ```
+2. **trainer の依存関係をインストール** (サイドカー用の別の venv。Windows 上でリポジトリのルートから)。venv のディレクトリ名は `trainer\.venv` **以外**にしてください。このパスは WSL 側のテストコマンド (`trainer/.venv/bin/pytest`) が使うもので、共有チェックアウトで同じ場所に 2 つ目の venv を作ると `pyvenv.cfg` が上書きされ、もう一方が壊れます。
+   ```powershell
+   python -m venv trainer\.venv-win
+   .\trainer\.venv-win\Scripts\activate
+   pip install -r trainer\requirements.txt
+   ```
+   この venv はサイドカー自身を動かすためだけのものです。学習サブプロセスは手順 1 の `sd-scripts` の venv で動きます (下記 `PYTHON_BIN` 参照)。
+3. **`trainer/.env` を作成**: `trainer/.env.example` をコピーしてパスを編集します。
+   ```env
+   TRAINER_HOST=127.0.0.1
+   TRAINER_PORT=7870
+   SD_SCRIPTS_DIR=C:\sd-scripts
+   SD_MODELS_DIR=C:\stable-diffusion-webui\models\Stable-diffusion
+   SD_LORA_OUTPUT_DIR=C:\stable-diffusion-webui\models\Lora
+   TRAINER_WORK_DIR=C:\sumica-trainer-work
+   PYTHON_BIN=
+   ```
+   * `TRAINER_HOST` — トレーナーのバインドアドレス (既定 `127.0.0.1`)。トレーナーには認証がないためループバックのみに公開します。WSL2 が NAT モードの場合は Windows のループバックに届かないので `0.0.0.0` を設定し、`server/.env` の `LORA_TRAINER_URL` を Windows ホストの IP に向けてください (信頼できるネットワークでのみ)。
+   * `SD_SCRIPTS_DIR` — 手順 1 の `sd-scripts` のチェックアウト先。
+   * `SD_MODELS_DIR` — Web UI のチェックポイントフォルダ。ベースモデルはこのディレクトリ配下に限定して解決されます。
+   * `SD_LORA_OUTPUT_DIR` — Web UI の `models/Lora` フォルダ。学習済み LoRA はここへ出力されます。
+   * `TRAINER_WORK_DIR` — 一時データセット置き場 (ジョブごとに削除されます)。
+   * `PYTHON_BIN` — 任意。`sd-scripts` の学習サブプロセスを起動する Python。空の場合は `SD_SCRIPTS_DIR\venv` (手順 1 の venv) を使用し、それが無ければ trainer を実行中の Python (PyTorch や sd-scripts の依存関係を含まない trainer 用 venv) になります。`sd-scripts` の venv が別の場所にある場合は明示的に指定してください。
+4. **サイドカーを起動**: Windows 上でリポジトリのルートから実行します (`trainer/app.py` が `trainer.core` を import するため、モジュール指定で起動する必要があります)。
+   ```powershell
+   python -m trainer.app
+   ```
+   **コマンド1つで起動する方法 (PowerShell 7)**: `trainer\start-trainer.ps1` が手順 2 と 4 をまとめて実行します。初回は `trainer\.venv-win` を作成して `trainer\requirements.txt` をインストールします。`trainer\.env` が無ければ example からコピーして停止するので、パスを編集してから再実行してください。そのあとリポジトリのルートからサイドカーを起動します。依存関係を入れ直すときは `-Install` を付けます。
+   ```powershell
+   pwsh -ExecutionPolicy Bypass -File .\trainer\start-trainer.ps1
+   ```
+5. **Sumica サーバーに接続先を伝える**: `server/.env` に `LORA_TRAINER_URL` を設定し (`server/.env.example` の値。未設定時はコード側で `http://127.0.0.1:7870` にフォールバックします)、サーバーを再起動します。
+   ```env
+   LORA_TRAINER_URL=http://localhost:7870
+   ```
+
+ヘッダーの **LoRA Trainer** バッジが緑になったら、「📷 画像 / 🎬 動画 / 🧪 LoRA」トグルで 🧪 LoRA に切り替えて画像を追加し、学習を開始できます。
+
+---
+
 ## 💻 起動方法
 
 すべての準備ができたら、ルートディレクトリで以下のコマンドを叩くだけです！
@@ -135,6 +190,10 @@ npm run dev
 - 左パネルの生成フォームと並んで **🏆 ランキング** タブを配置。⭐ お気に入りに登録した画像から抽出した「レシピ」（モデル / サイズ / Sampler / Scheduler / Steps / CFG / Hires / LoRA / Refiner / VAE の組み合わせ）を Top-N 形式で表示します。並び順は絶対お気に入り数の降順（[ADR 35](docs/arch/adr-0035-ranking-order-by-absolute-favs.md) 参照）。
 - 各行に **SDXL / SD1.5 アーキテクチャチップ**、アスペクト比を視覚化した矩形プレビュー、そして **「フォームに適用」** ボタンを配置。ワンクリックで全パラメータを生成フォームに書き戻せます。
 
+### 🧪 LoRA 学習
+
+- **オリジナル LoRA を学習** (SD1.5 / SDXL) — 「📷 画像 / 🎬 動画 / 🧪 LoRA」トグルの 🧪 LoRA モードで、ギャラリー画像 (「🧪 LoRA学習に追加」) と PC アップロードからデータセットを作成。画像ごとのキャプション (ギャラリー画像はプロンプトを自動クレンジング、アップロード画像は A1111 の interrogate で自動キャプション可)、目的別プリセット (キャラクター / 画風 / コンセプト)、SSE によるリアルタイム進捗 (ステージ・Epoch / Step・Loss・ETA) とキャンセル、完了後は「🎨 このLoRAを使って画像生成する」ボタンのワンクリックで画像生成フォームに適用できます。任意の [LoRA 学習のセットアップ](#-lora-学習のセットアップ-windows任意) が必要です。
+
 ### 🎨 UX
 
 - **UI 国際化 (JP / EN)** — ブラウザ言語で自動判定。`?hl=ja` / `?hl=en` の URL クエリで強制指定も可能。
@@ -153,6 +212,8 @@ npm run dev
   - `npm run lint --prefix client` — oxlint による静的解析
   - `npm run test:run --prefix client` — Vitest による単体テスト
   - `npm run build --prefix client` — TypeScript 型チェック + Vite ビルド
+  - `npm run test:run --prefix server` — Vitest によるサーバーのユニットテスト
+  - `trainer/.venv/bin/pytest trainer/tests -v` — LoRA trainer サイドカーのテスト (pytest)
   - `npm run typecheck --prefix server` — サーバーの型チェック (ランタイムは `tsx` で直接実行)
 
 ---
