@@ -172,8 +172,9 @@ const saveLocalHistory = (history: GenerationMetadata[]): void => {
 const lmStudioUrl = process.env.LM_STUDIO_URL || 'http://127.0.0.1:1234';
 const stableDiffusionUrl = process.env.STABLE_DIFFUSION_URL || 'http://127.0.0.1:7860';
 const lmStudioModel = process.env.LM_STUDIO_MODEL || ''; // Empty ⇒ use LM Studio's currently loaded model
-const loraTrainerUrl = process.env.LORA_TRAINER_URL || 'http://127.0.0.1:7870';
+const loraTrainerUrl = (process.env.LORA_TRAINER_URL || 'http://127.0.0.1:7870').replace(/\/+$/, '');
 let loraTrainActive = false;
+let loraTrainCancelRequested = false;
 
 // Set by POST /api/generate/interrupt, consumed by the in-flight POST /api/generate
 // handler once its call to generateImage() resolves. A single flag is sufficient
@@ -1384,7 +1385,10 @@ app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: 
   }
 
   loraTrainActive = true;
+  loraTrainCancelRequested = false;
   let finished = false;
+  let clientDisconnected = false;
+  const abortController = new AbortController();
   let upstreamStream: NodeJS.ReadableStream | null = null;
 
   res.setHeader('Content-Type', 'text/event-stream');
@@ -1398,8 +1402,10 @@ app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: 
     }
   };
 
-  req.on('close', () => {
-    if (loraTrainActive && !finished) {
+  res.on('close', () => {
+    if (!res.writableEnded && loraTrainActive && !finished) {
+      clientDisconnected = true;
+      abortController.abort();
       void cancelLoraTraining(loraTrainerUrl);
       if (upstreamStream && 'destroy' in upstreamStream && typeof (upstreamStream as { destroy: () => void }).destroy === 'function') {
         (upstreamStream as { destroy: () => void }).destroy();
@@ -1411,9 +1417,19 @@ app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: 
     sendSse({ type: 'stage', stage: 'unloading_sd' });
     await unloadSdCheckpoint(stableDiffusionUrl);
 
+    if (clientDisconnected) {
+      return;
+    }
+    if (loraTrainCancelRequested) {
+      sendSse({ type: 'cancelled' });
+      finished = true;
+      return;
+    }
+
     const upstreamRes = await axios.post(`${loraTrainerUrl}/train`, body, {
       responseType: 'stream',
       timeout: 0,
+      signal: abortController.signal,
     });
     upstreamStream = upstreamRes.data as NodeJS.ReadableStream;
 
@@ -1433,17 +1449,18 @@ app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: 
         }
       });
       upstreamStream!.on('end', () => resolve());
+      upstreamStream!.on('close', () => resolve());
       upstreamStream!.on('error', (err: Error) => reject(err));
     });
 
-    if (heldDoneEvent) {
+    if (heldDoneEvent && !clientDisconnected) {
       sendSse({ type: 'stage', stage: 'refreshing_sd' });
       await refreshSdLoras(stableDiffusionUrl);
       sendSse(heldDoneEvent);
     }
     finished = true;
   } catch (error) {
-    if (!finished) {
+    if (!finished && !clientDisconnected) {
       sendSse({
         type: 'error',
         code: 'TRAINER_UNREACHABLE',
@@ -1452,6 +1469,7 @@ app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: 
     }
   } finally {
     loraTrainActive = false;
+    loraTrainCancelRequested = false;
     if (!res.writableEnded) {
       res.end();
     }
@@ -1459,6 +1477,9 @@ app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: 
 });
 
 app.post('/api/lora-train/cancel', async (_req: Request, res: Response) => {
+  if (loraTrainActive) {
+    loraTrainCancelRequested = true;
+  }
   await cancelLoraTraining(loraTrainerUrl);
   res.json({ success: true });
 });
