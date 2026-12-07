@@ -7,7 +7,7 @@ import axios from 'axios';
 export const LORA_NAME_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export function isValidLoraName(name: string): boolean {
-  return LORA_NAME_REGEX.test(name);
+  return typeof name === 'string' && LORA_NAME_REGEX.test(name);
 }
 
 function trimTrailingSlash(url: string): string {
@@ -28,11 +28,12 @@ export async function checkLoraTrainer(
 ): Promise<{ connected: boolean; busy?: boolean; error: string | null }> {
   try {
     const base = trimTrailingSlash(trainerUrl);
-    const res = await axios.get<{ busy?: boolean }>(`${base}/health`, { timeout: 4000 });
+    const res = await axios.get<{ ok?: boolean; busy?: boolean }>(`${base}/health`, { timeout: 4000 });
+    const connected = res.data?.ok === true;
     return {
-      connected: true,
+      connected,
       busy: Boolean(res.data?.busy),
-      error: null,
+      error: connected ? null : 'LoRA trainer health check returned ok=false',
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

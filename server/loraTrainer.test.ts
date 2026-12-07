@@ -30,6 +30,9 @@ describe('isValidLoraName / LORA_NAME_REGEX', () => {
     expect(isValidLoraName('foo\\bar')).toBe(false);
     expect(isValidLoraName('my lora')).toBe(false);
     expect(isValidLoraName('my.lora')).toBe(false);
+    expect(isValidLoraName(undefined as unknown as string)).toBe(false);
+    expect(isValidLoraName(null as unknown as string)).toBe(false);
+    expect(isValidLoraName(123 as unknown as string)).toBe(false);
   });
 });
 
@@ -43,6 +46,18 @@ describe('checkLoraTrainer', () => {
     const res = await checkLoraTrainer('http://127.0.0.1:8190/');
     expect(mockedAxios.get).toHaveBeenCalledWith('http://127.0.0.1:8190/health', { timeout: 4000 });
     expect(res).toEqual({ connected: true, busy: false, error: null });
+  });
+
+  it('returns connected: false when /health responds without ok: true', async () => {
+    mockedAxios.get.mockResolvedValueOnce({ data: { ok: false, busy: false } });
+    const resFalse = await checkLoraTrainer('http://127.0.0.1:8190');
+    expect(resFalse.connected).toBe(false);
+    expect(resFalse.error).toBeTruthy();
+
+    mockedAxios.get.mockResolvedValueOnce({ data: {} });
+    const resMissing = await checkLoraTrainer('http://127.0.0.1:8190');
+    expect(resMissing.connected).toBe(false);
+    expect(resMissing.error).toBeTruthy();
   });
 
   it('returns connected: false with error message when /health fails', async () => {
