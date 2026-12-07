@@ -28,9 +28,9 @@ export type LoraTrainSseEvent =
       totalEpochs: number;
       step: number;
       totalSteps: number;
-      loss: number;
+      loss?: number | null;
       elapsedSec: number;
-      etaSec: number;
+      etaSec: number | null;
     }
   | {
       type: 'done';

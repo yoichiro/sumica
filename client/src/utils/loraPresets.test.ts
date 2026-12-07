@@ -143,4 +143,24 @@ describe('parseLoraSseEvents', () => {
     expect(result.events).toEqual([{ type: 'stage', stage: 'training' }]);
     expect(result.remainder).toBe('');
   });
+
+  it('parses progress event with null loss and etaSec', () => {
+    const chunk =
+      'data: {"type":"progress","epoch":1,"totalEpochs":10,"step":0,"totalSteps":100,"loss":null,"elapsedSec":0,"etaSec":null}\n\n';
+
+    const result = parseLoraSseEvents(chunk);
+    expect(result.events).toEqual([
+      {
+        type: 'progress',
+        epoch: 1,
+        totalEpochs: 10,
+        step: 0,
+        totalSteps: 100,
+        loss: null,
+        elapsedSec: 0,
+        etaSec: null,
+      },
+    ]);
+    expect(result.remainder).toBe('');
+  });
 });
