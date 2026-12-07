@@ -1146,7 +1146,10 @@ function App() {
   );
 
   useEffect(() => {
-    if (availableLoraBaseModels.length === 0) return;
+    if (availableLoraBaseModels.length === 0) {
+      if (loraTrainBaseModel) setLoraTrainBaseModel('');
+      return;
+    }
     if (!availableLoraBaseModels.includes(loraTrainBaseModel)) {
       setLoraTrainBaseModel(availableLoraBaseModels[0]);
     }
@@ -1248,8 +1251,11 @@ function App() {
     if (item.source === 'upload' && item.file) {
       return blobToDataUrl(item.file);
     }
-    const url = item.fullImageUrl ?? item.previewUrl;
-    const res = await fetch(url);
+    const rawUrl = item.fullImageUrl ?? item.previewUrl;
+    const fetchUrl = rawUrl.startsWith('https://firebasestorage.googleapis.com/')
+      ? `${API_BASE}/download-proxy?url=${encodeURIComponent(rawUrl)}`
+      : rawUrl;
+    const res = await fetch(fetchUrl);
     if (!res.ok) {
       throw new Error(`Failed to fetch image: ${res.status}`);
     }
@@ -1760,6 +1766,7 @@ function App() {
   // guard is what keeps "d" inside the prompt textarea from wiping the day's
   // selection.
   useEffect(() => {
+    if (loraMode) return;
     if (rightTab !== 'gallery') return;
     if (selectedIds.size === 0) return;
     if (lightboxUrl) return;         // lightbox owns its own keymap
@@ -1774,7 +1781,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rightTab, selectedIds, lightboxUrl, showDeleteConfirm]);
+  }, [loraMode, rightTab, selectedIds, lightboxUrl, showDeleteConfirm]);
 
   // Track OS fullscreen state to swap the toggle icon.
   useEffect(() => {
@@ -3150,45 +3157,49 @@ function App() {
       }}>
         {loraMode ? (
           <>
-            <LoraTrainPanel
-              loraName={loraName}
-              setLoraName={setLoraName}
-              architecture={loraTrainArch}
-              setArchitecture={handleChangeLoraArch}
-              baseModel={loraTrainBaseModel}
-              setBaseModel={setLoraTrainBaseModel}
-              availableModels={availableLoraBaseModels}
-              triggerWord={loraTriggerWord}
-              setTriggerWord={setLoraTriggerWord}
-              overwrite={loraOverwrite}
-              setOverwrite={setLoraOverwrite}
-              preset={loraTrainPreset}
-              onSelectPreset={handleSelectLoraPreset}
-              params={loraTrainParams}
-              setParams={setLoraTrainParams}
-              datasetCount={loraDataset.length}
-              training={loraTraining}
-              trainerConnected={Boolean(health?.loraTrainer?.connected)}
-              stage={loraTrainStage}
-              progress={loraTrainProgress}
-              completedLora={loraCompleted}
-              errorInfo={loraTrainError}
-              onStart={handleStartLoraTrain}
-              onCancel={handleCancelLoraTrain}
-              onUseTrainedLora={handleUseTrainedLora}
-            />
-            <LoraDatasetPanel
-              items={loraDataset}
-              disabled={loraTraining}
-              interrogateModel={loraInterrogateModel}
-              setInterrogateModel={setLoraInterrogateModel}
-              onUploadFiles={handleUploadLoraFiles}
-              onRemoveItem={handleRemoveLoraItem}
-              onClearAll={handleClearLoraDataset}
-              onUpdateCaption={handleUpdateLoraCaption}
-              onAutoCaptionOne={handleAutoCaptionOne}
-              onAutoCaptionEmpty={handleAutoCaptionEmpty}
-            />
+            <div style={{ minHeight: 0, overflowY: 'auto' }}>
+              <LoraTrainPanel
+                loraName={loraName}
+                setLoraName={setLoraName}
+                architecture={loraTrainArch}
+                setArchitecture={handleChangeLoraArch}
+                baseModel={loraTrainBaseModel}
+                setBaseModel={setLoraTrainBaseModel}
+                availableModels={availableLoraBaseModels}
+                triggerWord={loraTriggerWord}
+                setTriggerWord={setLoraTriggerWord}
+                overwrite={loraOverwrite}
+                setOverwrite={setLoraOverwrite}
+                preset={loraTrainPreset}
+                onSelectPreset={handleSelectLoraPreset}
+                params={loraTrainParams}
+                setParams={setLoraTrainParams}
+                datasetCount={loraDataset.length}
+                training={loraTraining}
+                trainerConnected={Boolean(health?.loraTrainer?.connected)}
+                stage={loraTrainStage}
+                progress={loraTrainProgress}
+                completedLora={loraCompleted}
+                errorInfo={loraTrainError}
+                onStart={handleStartLoraTrain}
+                onCancel={handleCancelLoraTrain}
+                onUseTrainedLora={handleUseTrainedLora}
+              />
+            </div>
+            <div style={{ minHeight: 0, overflowY: 'auto' }}>
+              <LoraDatasetPanel
+                items={loraDataset}
+                disabled={loraTraining}
+                interrogateModel={loraInterrogateModel}
+                setInterrogateModel={setLoraInterrogateModel}
+                onUploadFiles={handleUploadLoraFiles}
+                onRemoveItem={handleRemoveLoraItem}
+                onClearAll={handleClearLoraDataset}
+                onUpdateCaption={handleUpdateLoraCaption}
+                onAutoCaptionOne={handleAutoCaptionOne}
+                onAutoCaptionEmpty={handleAutoCaptionEmpty}
+              />
+            </div>
           </>
         ) : (
           <>

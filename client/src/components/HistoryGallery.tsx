@@ -482,7 +482,7 @@ export function HistoryGallery({
               opacity: selectedIds.size === 0 ? 0.6 : 1
             }}
           >
-            🧪 {t.loraTrain.addFromGallery}
+            {t.loraTrain.addFromGallery}
           </button>
         )}
         <button
