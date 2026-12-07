@@ -43,3 +43,9 @@ pnpm-debug.log*
 
 # Superpowers SDD scratch files
 .superpowers/
+
+# Python trainer virtualenvs and caches
+trainer/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
