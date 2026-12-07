@@ -20,6 +20,15 @@ import path from 'path';
 import sharp from 'sharp';
 import { fileURLToPath } from 'url';
 import { normalizeParams, updateLocalRollup, type LocalRollupFile } from './utils/rankingRollup.js';
+import {
+  isValidLoraName,
+  checkLoraTrainer,
+  interrogateImage,
+  unloadSdCheckpoint,
+  refreshSdLoras,
+  cancelLoraTraining,
+  parseSseChunk,
+} from './loraTrainer.js';
 
 // Load environment variables
 dotenv.config();
@@ -39,7 +48,11 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http:
   .filter(Boolean);
 
 app.use(cors({ origin: allowedOrigins }));
-app.use(express.json({ limit: '50mb' }));
+const defaultJsonParser = express.json({ limit: '50mb' });
+app.use((req, res, next) => {
+  if (req.path === '/api/lora-train/start') return next();
+  return defaultJsonParser(req, res, next);
+});
 
 // Ensure outputs directory exists for local fallback
 const outputsDir = path.join(__dirname, 'outputs');
@@ -159,6 +172,8 @@ const saveLocalHistory = (history: GenerationMetadata[]): void => {
 const lmStudioUrl = process.env.LM_STUDIO_URL || 'http://127.0.0.1:1234';
 const stableDiffusionUrl = process.env.STABLE_DIFFUSION_URL || 'http://127.0.0.1:7860';
 const lmStudioModel = process.env.LM_STUDIO_MODEL || ''; // Empty ⇒ use LM Studio's currently loaded model
+const loraTrainerUrl = process.env.LORA_TRAINER_URL || 'http://127.0.0.1:7870';
+let loraTrainActive = false;
 
 // Set by POST /api/generate/interrupt, consumed by the in-flight POST /api/generate
 // handler once its call to generateImage() resolves. A single flag is sufficient
@@ -1041,12 +1056,13 @@ app.get('/api/status', (_req: Request, res: Response) => {
 // 4. Connection health check for upstream services (LM Studio + Stable Diffusion).
 // Always responds 200 with per-service flags so the client can branch on the result.
 app.get('/api/health', async (_req: Request, res: Response) => {
-  const [lmStudio, stableDiffusion, comfyui] = await Promise.all([
+  const [lmStudio, stableDiffusion, comfyui, loraTrainer] = await Promise.all([
     checkLmStudio(),
     checkStableDiffusion(),
     checkComfyui(),
+    checkLoraTrainer(loraTrainerUrl),
   ]);
-  res.json({ lmStudio, stableDiffusion, comfyui });
+  res.json({ lmStudio, stableDiffusion, comfyui, loraTrainer });
 });
 
 // 6. List Stable Diffusion checkpoints, tagged with their architecture, and the
@@ -1337,6 +1353,114 @@ app.get('/api/ranking-rollups', (_req: Request, res: Response) => {
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
   }
+});
+
+// 11. LoRA training endpoints (captioning, SSE training relay, cancel)
+app.post('/api/lora-train/caption', async (req: Request, res: Response) => {
+  const image = req.body?.image;
+  if (typeof image !== 'string' || !image.trim()) {
+    return res.status(400).json({ error: 'image is required.' });
+  }
+  const interrogateModel = req.body?.model === 'clip' ? 'clip' : 'deepdanbooru';
+  try {
+    const caption = await interrogateImage(stableDiffusionUrl, image, interrogateModel);
+    return res.json({ caption });
+  } catch (error) {
+    return res.status(502).json({ error: (error as Error).message });
+  }
+});
+
+app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: Request, res: Response) => {
+  if (loraTrainActive) {
+    return res.status(409).json({ error: 'A LoRA training job is already running.' });
+  }
+
+  const body = req.body ?? {};
+  if (!isValidLoraName(body.loraName)) {
+    return res.status(400).json({ error: 'Invalid loraName. Use 1-64 alphanumeric characters, hyphens, or underscores.' });
+  }
+  if (!Array.isArray(body.images) || body.images.length === 0) {
+    return res.status(400).json({ error: 'images must be a non-empty array.' });
+  }
+
+  loraTrainActive = true;
+  let finished = false;
+  let upstreamStream: NodeJS.ReadableStream | null = null;
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendSse = (payload: Record<string, unknown>) => {
+    if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+  };
+
+  req.on('close', () => {
+    if (loraTrainActive && !finished) {
+      void cancelLoraTraining(loraTrainerUrl);
+      if (upstreamStream && 'destroy' in upstreamStream && typeof (upstreamStream as { destroy: () => void }).destroy === 'function') {
+        (upstreamStream as { destroy: () => void }).destroy();
+      }
+    }
+  });
+
+  try {
+    sendSse({ type: 'stage', stage: 'unloading_sd' });
+    await unloadSdCheckpoint(stableDiffusionUrl);
+
+    const upstreamRes = await axios.post(`${loraTrainerUrl}/train`, body, {
+      responseType: 'stream',
+      timeout: 0,
+    });
+    upstreamStream = upstreamRes.data as NodeJS.ReadableStream;
+
+    let buffer = '';
+    let heldDoneEvent: Record<string, unknown> | null = null;
+
+    await new Promise<void>((resolve, reject) => {
+      upstreamStream!.on('data', (chunk: Buffer | string) => {
+        const parsed = parseSseChunk(buffer + chunk.toString());
+        buffer = parsed.remainder;
+        for (const evt of parsed.events) {
+          if (evt.type === 'done') {
+            heldDoneEvent = evt;
+          } else {
+            sendSse(evt);
+          }
+        }
+      });
+      upstreamStream!.on('end', () => resolve());
+      upstreamStream!.on('error', (err: Error) => reject(err));
+    });
+
+    if (heldDoneEvent) {
+      sendSse({ type: 'stage', stage: 'refreshing_sd' });
+      await refreshSdLoras(stableDiffusionUrl);
+      sendSse(heldDoneEvent);
+    }
+    finished = true;
+  } catch (error) {
+    if (!finished) {
+      sendSse({
+        type: 'error',
+        code: 'TRAINER_UNREACHABLE',
+        message: (error as Error).message,
+      });
+    }
+  } finally {
+    loraTrainActive = false;
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
+app.post('/api/lora-train/cancel', async (_req: Request, res: Response) => {
+  await cancelLoraTraining(loraTrainerUrl);
+  res.json({ success: true });
 });
 
 // Start Express Server
