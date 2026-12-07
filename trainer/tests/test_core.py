@@ -21,7 +21,7 @@ def test_validate_lora_name_accepts_safe_names():
     assert validate_lora_name("my_heroine-v1") == "my_heroine-v1"
 
 
-@pytest.mark.parametrize("bad", ["", "../evil", "a/b", "name with space", "a" * 65])
+@pytest.mark.parametrize("bad", ["", "../evil", "a/b", "name with space", "a" * 65, "evil\n"])
 def test_validate_lora_name_rejects_unsafe_names(bad):
     with pytest.raises(ValueError):
         validate_lora_name(bad)
@@ -48,6 +48,33 @@ def test_resolve_checkpoint_path_rejects_traversal(tmp_path: Path):
 def test_resolve_checkpoint_path_missing_raises_file_not_found(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
         resolve_checkpoint_path(tmp_path, "nonexistent.safetensors")
+
+
+def test_resolve_checkpoint_path_rejects_absolute_and_symlink_escape(tmp_path: Path):
+    with pytest.raises(ValueError):
+        resolve_checkpoint_path(tmp_path, "/etc/passwd")
+
+    outside = tmp_path.parent / "outside_target.safetensors"
+    outside.write_bytes(b"secret")
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    link = sub / "escaped.safetensors"
+    link.symlink_to(outside)
+    try:
+        with pytest.raises(ValueError):
+            resolve_checkpoint_path(tmp_path, "escaped.safetensors")
+    finally:
+        link.unlink(missing_ok=True)
+        outside.unlink(missing_ok=True)
+
+
+def test_resolve_checkpoint_path_ckpt_and_recursive_fallback(tmp_path: Path):
+    sub = tmp_path / "sd15"
+    sub.mkdir()
+    ckpt = sub / "legacy.ckpt"
+    ckpt.write_bytes(b"fake")
+    assert resolve_checkpoint_path(tmp_path, "legacy") == ckpt.resolve()
+    assert resolve_checkpoint_path(tmp_path, "legacy.ckpt") == ckpt.resolve()
 
 
 def test_stage_kohya_dataset_writes_images_and_captions(tmp_path: Path):
@@ -87,8 +114,20 @@ def test_build_sd_scripts_command_sdxl_and_sd15(tmp_path: Path):
     }
     cmd_xl = build_sd_scripts_command({**common, "architecture": "sdxl"})
     assert str(tmp_path / "sd-scripts" / "sdxl_train_network.py") in cmd_xl
-    assert "--optimizer_args" in cmd_xl
-    assert "--cache_latents" in cmd_xl
+    for flag in [
+        "--cache_latents",
+        "--gradient_checkpointing",
+        "--sdpa",
+        "--enable_bucket",
+        "--save_model_as=safetensors",
+        "--train_batch_size=1",
+        "--max_data_loader_n_workers=0",
+        "--optimizer_args",
+        "scale_parameter=False",
+        "relative_step=False",
+        "warmup_init=False",
+    ]:
+        assert flag in cmd_xl
 
     cmd_15 = build_sd_scripts_command({**common, "architecture": "sd15", "optimizer": "AdamW8bit", "resolution": 512})
     assert str(tmp_path / "sd-scripts" / "train_network.py") in cmd_15
@@ -99,6 +138,8 @@ def test_parse_tqdm_progress():
     line = "steps:  14%|█▍        | 140/1000 [01:35<09:40,  1.48it/s, avr_loss=0.0842]"
     parsed = parse_tqdm_progress(line)
     assert parsed == {"step": 140, "totalSteps": 1000, "loss": 0.0842}
+    no_loss = "steps:  14%|█▍        | 140/1000 [01:35<09:40,  1.48it/s]"
+    assert parse_tqdm_progress(no_loss) == {"step": 140, "totalSteps": 1000}
     assert parse_tqdm_progress("random log line") is None
 
 

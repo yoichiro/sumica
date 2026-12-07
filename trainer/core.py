@@ -12,7 +12,7 @@ OOM_RE = re.compile(r"(CUDA out of memory|OutOfMemoryError|CUDNN_STATUS_ALLOC_FA
 
 def validate_lora_name(name: str) -> str:
     """Validate LoRA output name against safe filename characters."""
-    if not isinstance(name, str) or not LORA_NAME_RE.match(name):
+    if not isinstance(name, str) or not LORA_NAME_RE.fullmatch(name):
         raise ValueError("Invalid LoRA name: must match ^[a-zA-Z0-9_-]{1,64}$")
     return name
 
@@ -42,7 +42,12 @@ def resolve_checkpoint_path(models_dir: Path, base_model: str) -> Path:
     target_names = {cleaned, f"{cleaned}.safetensors", f"{cleaned}.ckpt"}
     for path in root.rglob("*"):
         if path.is_file() and path.name in target_names:
-            return path.resolve()
+            resolved = path.resolve()
+            try:
+                resolved.relative_to(root)
+            except ValueError as exc:
+                raise ValueError("Base model escapes SD_MODELS_DIR") from exc
+            return resolved
 
     raise FileNotFoundError(f"Checkpoint not found in {root}: {base_model}")
 
