@@ -6,8 +6,32 @@ import axios from 'axios';
 
 export const LORA_NAME_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
+// Windows device names are unusable as file names; reject them in every layer.
+const WINDOWS_RESERVED_NAME_REGEX = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
 export function isValidLoraName(name: string): boolean {
-  return typeof name === 'string' && LORA_NAME_REGEX.test(name);
+  return (
+    typeof name === 'string' &&
+    LORA_NAME_REGEX.test(name) &&
+    !WINDOWS_RESERVED_NAME_REGEX.test(name)
+  );
+}
+
+// Maps an error from the trainer `/train` call to an SSE error code. HTTP
+// responses (the trainer answered) are distinguished from no-response errors.
+export function mapTrainerHttpError(error: unknown): { code: string; message: string } {
+  const message = error instanceof Error ? error.message : String(error);
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  if (typeof status !== 'number') {
+    return { code: 'TRAINER_UNREACHABLE', message };
+  }
+  if (status === 409) {
+    return { code: 'TRAINER_BUSY', message: 'The LoRA trainer is still running another job.' };
+  }
+  if (status === 422) {
+    return { code: 'INVALID_PARAMS', message: 'The LoRA trainer rejected the training parameters.' };
+  }
+  return { code: 'TRAINING_FAILED', message: `LoRA trainer responded with HTTP ${status}.` };
 }
 
 function trimTrailingSlash(url: string): string {

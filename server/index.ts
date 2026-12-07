@@ -28,6 +28,7 @@ import {
   refreshSdLoras,
   cancelLoraTraining,
   parseSseChunk,
+  mapTrainerHttpError,
 } from './loraTrainer.js';
 
 // Load environment variables
@@ -1433,8 +1434,16 @@ app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: 
     });
     upstreamStream = upstreamRes.data as NodeJS.ReadableStream;
 
+    // A cancel that arrived while the body was being handed off may have
+    // reached the trainer before it accepted the job (and been ignored), so
+    // send it again now that the job is known to exist.
+    if (loraTrainCancelRequested) {
+      void cancelLoraTraining(loraTrainerUrl);
+    }
+
     let buffer = '';
     let heldDoneEvent: Record<string, unknown> | null = null;
+    let terminalSeen = false;
 
     await new Promise<void>((resolve, reject) => {
       upstreamStream!.on('data', (chunk: Buffer | string) => {
@@ -1442,8 +1451,10 @@ app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: 
         buffer = parsed.remainder;
         for (const evt of parsed.events) {
           if (evt.type === 'done') {
+            terminalSeen = true;
             heldDoneEvent = evt;
           } else {
+            if (evt.type === 'error' || evt.type === 'cancelled') terminalSeen = true;
             sendSse(evt);
           }
         }
@@ -1457,15 +1468,17 @@ app.post('/api/lora-train/start', express.json({ limit: '250mb' }), async (req: 
       sendSse({ type: 'stage', stage: 'refreshing_sd' });
       await refreshSdLoras(stableDiffusionUrl);
       sendSse(heldDoneEvent);
+    } else if (!terminalSeen && !clientDisconnected) {
+      sendSse({
+        type: 'error',
+        code: 'TRAINER_STREAM_ENDED',
+        message: 'The LoRA trainer stream ended without a result.',
+      });
     }
     finished = true;
   } catch (error) {
     if (!finished && !clientDisconnected) {
-      sendSse({
-        type: 'error',
-        code: 'TRAINER_UNREACHABLE',
-        message: (error as Error).message,
-      });
+      sendSse({ type: 'error', ...mapTrainerHttpError(error) });
     }
   } finally {
     loraTrainActive = false;

@@ -9,6 +9,7 @@ import {
   refreshSdLoras,
   cancelLoraTraining,
   parseSseChunk,
+  mapTrainerHttpError,
 } from './loraTrainer.js';
 
 vi.mock('axios');
@@ -176,5 +177,47 @@ describe('parseSseChunk', () => {
     const { events, remainder } = parseSseChunk(chunk);
     expect(events).toEqual([{ type: 'done' }]);
     expect(remainder).toBe('');
+  });
+});
+
+describe('isValidLoraName reserved Windows device names', () => {
+  it.each(['CON', 'con', 'Prn', 'AUX', 'nul', 'COM1', 'com9', 'LPT1', 'lpt9'])('rejects %s', (name) => {
+    expect(isValidLoraName(name)).toBe(false);
+  });
+
+  it.each(['COM0', 'COM10', 'LPT0', 'CONSOLE', 'con_1', 'nul-x'])('still accepts %s', (name) => {
+    expect(isValidLoraName(name)).toBe(true);
+  });
+});
+
+describe('mapTrainerHttpError', () => {
+  const axiosErr = (status?: number, data?: unknown, message = 'boom') =>
+    Object.assign(new Error(message), {
+      isAxiosError: true,
+      response: status === undefined ? undefined : { status, data },
+    });
+
+  it('maps 409 to TRAINER_BUSY', () => {
+    expect(mapTrainerHttpError(axiosErr(409)).code).toBe('TRAINER_BUSY');
+  });
+
+  it('maps 422 to INVALID_PARAMS', () => {
+    expect(mapTrainerHttpError(axiosErr(422)).code).toBe('INVALID_PARAMS');
+  });
+
+  it('maps other HTTP statuses to TRAINING_FAILED with the status in the message', () => {
+    const mapped = mapTrainerHttpError(axiosErr(500));
+    expect(mapped.code).toBe('TRAINING_FAILED');
+    expect(mapped.message).toContain('500');
+  });
+
+  it('keeps TRAINER_UNREACHABLE when there is no response', () => {
+    const mapped = mapTrainerHttpError(axiosErr(undefined, undefined, 'connect ECONNREFUSED'));
+    expect(mapped.code).toBe('TRAINER_UNREACHABLE');
+    expect(mapped.message).toBe('connect ECONNREFUSED');
+  });
+
+  it('handles non-Error values', () => {
+    expect(mapTrainerHttpError('x').code).toBe('TRAINER_UNREACHABLE');
   });
 });
