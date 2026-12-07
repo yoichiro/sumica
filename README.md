@@ -126,6 +126,10 @@ Sumica can train your own Stable Diffusion LoRA (SD1.5 / SDXL) from gallery imag
    ```powershell
    python -m trainer.app
    ```
+   **One-command alternative (PowerShell 7):** `trainer\start-trainer.ps1` does steps 2 and 4 for you. On first run it creates `trainer\.venv-win` and installs `trainer\requirements.txt`, seeds `trainer\.env` from the example if it is missing (then stops so you can edit the paths), and starts the sidecar from the repository root. Pass `-Install` to reinstall the dependencies.
+   ```powershell
+   pwsh -ExecutionPolicy Bypass -File .\trainer\start-trainer.ps1
+   ```
 5. **Point the Sumica server at it** by setting `LORA_TRAINER_URL` in `server/.env` (the value in `server/.env.example`; the code falls back to `http://127.0.0.1:7870` when unset), then restart the server:
    ```env
    LORA_TRAINER_URL=http://localhost:7870

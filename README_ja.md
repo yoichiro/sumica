@@ -126,6 +126,10 @@ Google アカウントでサインインすることで、生成画像をあな�
    ```powershell
    python -m trainer.app
    ```
+   **コマンド1つで起動する方法 (PowerShell 7)**: `trainer\start-trainer.ps1` が手順 2 と 4 をまとめて実行します。初回は `trainer\.venv-win` を作成して `trainer\requirements.txt` をインストールします。`trainer\.env` が無ければ example からコピーして停止するので、パスを編集してから再実行してください。そのあとリポジトリのルートからサイドカーを起動します。依存関係を入れ直すときは `-Install` を付けます。
+   ```powershell
+   pwsh -ExecutionPolicy Bypass -File .\trainer\start-trainer.ps1
+   ```
 5. **Sumica サーバーに接続先を伝える**: `server/.env` に `LORA_TRAINER_URL` を設定し (`server/.env.example` の値。未設定時はコード側で `http://127.0.0.1:7870` にフォールバックします)、サーバーを再起動します。
    ```env
    LORA_TRAINER_URL=http://localhost:7870
