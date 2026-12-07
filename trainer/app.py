@@ -37,6 +37,14 @@ class TrainerState:
     busy: bool = False
     cancel_requested: bool = False
     active_proc: Any = None
+    stream_started: bool = False
+
+
+def _release_job_state() -> None:
+    _state.active_proc = None
+    _state.cancel_requested = False
+    _state.busy = False
+    _state.stream_started = False
 
 
 _state = TrainerState()
@@ -160,9 +168,29 @@ def health() -> dict[str, Any]:
 
 @app.post("/cancel")
 async def cancel() -> dict[str, bool]:
-    _state.cancel_requested = True
-    await _terminate_proc_tree(_state.active_proc)
+    # Cancel design: the flag is honoured only while a job is accepted (busy is
+    # set synchronously in /train, before the stream's first step), and it is
+    # never reset at /train start - only in the job's `finally`. So a cancel
+    # that lands during the accepted-but-not-yet-streaming hand-off is seen by
+    # the post-staging check, while a cancel sent when idle is ignored and
+    # cannot poison the next job. A cancel that arrives before /train is even
+    # parsed is re-sent by the Express server once the upstream stream opens.
+    if _state.busy:
+        _state.cancel_requested = True
+        await _terminate_proc_tree(_state.active_proc)
     return {"success": True}
+
+
+class _TrainStreamingResponse(StreamingResponse):
+    """Releases the busy flag if the stream is torn down before its generator
+    ever ran (a disconnect in that window skips the generator's `finally`)."""
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            if not _state.stream_started:
+                _release_job_state()
 
 
 @app.post("/train")
@@ -173,10 +201,13 @@ async def train(req: TrainRequest):
             content={"error": "A LoRA training job is already running."},
         )
 
+    # Check-and-set is synchronous (no await in between), so the 409 guard is
+    # race-free even though the generator starts later.
     _state.busy = True
-    _state.cancel_requested = False
+    _state.stream_started = False
 
     async def event_stream() -> AsyncIterator[str]:
+        _state.stream_started = True
         job_id = uuid.uuid4().hex[:12]
         models_dir = _env_path("SD_MODELS_DIR", "./models/Stable-diffusion")
         lora_dir = _env_path("SD_LORA_OUTPUT_DIR", "./models/Lora")
@@ -364,14 +395,12 @@ async def train(req: TrainRequest):
                         proc.kill()
                     except ProcessLookupError:
                         pass
-            _state.active_proc = None
-            _state.cancel_requested = False
-            _state.busy = False
+            _release_job_state()
             if tmp_output.exists():
                 tmp_output.unlink(missing_ok=True)
             shutil.rmtree(job_work_dir, ignore_errors=True)
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return _TrainStreamingResponse(event_stream(), media_type="text/event-stream")
 
 
 if __name__ == "__main__":
@@ -379,6 +408,8 @@ if __name__ == "__main__":
 
     uvicorn.run(
         "trainer.app:app",
-        host="0.0.0.0",
+        # Loopback by default: the trainer has no authentication. See
+        # trainer/.env.example for the WSL2 NAT-mode case that needs 0.0.0.0.
+        host=os.environ.get("TRAINER_HOST", "").strip() or "127.0.0.1",
         port=int(os.environ.get("TRAINER_PORT", "7870")),
     )

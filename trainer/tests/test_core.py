@@ -21,6 +21,19 @@ def test_validate_lora_name_accepts_safe_names():
     assert validate_lora_name("my_heroine-v1") == "my_heroine-v1"
 
 
+@pytest.mark.parametrize(
+    "reserved", ["CON", "con", "Prn", "AUX", "nul", "COM1", "com9", "LPT1", "lpt9"]
+)
+def test_validate_lora_name_rejects_windows_reserved_names(reserved):
+    with pytest.raises(ValueError):
+        validate_lora_name(reserved)
+
+
+@pytest.mark.parametrize("ok", ["COM0", "COM10", "LPT0", "CONSOLE", "con_1", "nul-x"])
+def test_validate_lora_name_allows_names_that_only_resemble_reserved(ok):
+    assert validate_lora_name(ok) == ok
+
+
 @pytest.mark.parametrize("bad", ["", "../evil", "a/b", "name with space", "a" * 65, "evil\n"])
 def test_validate_lora_name_rejects_unsafe_names(bad):
     with pytest.raises(ValueError):

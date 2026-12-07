@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 LORA_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+WINDOWS_RESERVED_NAME_RE = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$", re.IGNORECASE)
 HASH_SUFFIX_RE = re.compile(r"\s*\[[0-9a-fA-F]+\]\s*$")
 TQDM_STEP_RE = re.compile(r"(\d+)/(\d+)\s*\[")
 AVR_LOSS_RE = re.compile(r"(?:avr_loss|loss)=([0-9.eE+-]+)")
@@ -14,6 +15,8 @@ def validate_lora_name(name: str) -> str:
     """Validate LoRA output name against safe filename characters."""
     if not isinstance(name, str) or not LORA_NAME_RE.fullmatch(name):
         raise ValueError("Invalid LoRA name: must match ^[a-zA-Z0-9_-]{1,64}$")
+    if WINDOWS_RESERVED_NAME_RE.fullmatch(name):
+        raise ValueError(f"Invalid LoRA name: '{name}' is a reserved Windows device name")
     return name
 
 

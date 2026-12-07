@@ -73,6 +73,7 @@ def env_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     trainer_app._state.busy = False
     trainer_app._state.cancel_requested = False
     trainer_app._state.active_proc = None
+    trainer_app._state.stream_started = False
 
     yield {
         "models_dir": models_dir,
@@ -101,6 +102,7 @@ def test_cancel_endpoint_sets_flag_and_terminates_proc(env_dirs):
     mock_proc.kill = MagicMock()
     mock_proc.wait = AsyncMock(return_value=0)
     trainer_app._state.active_proc = mock_proc
+    trainer_app._state.busy = True
 
     client = TestClient(trainer_app.app)
     res = client.post("/cancel")
@@ -119,6 +121,7 @@ def test_cancel_endpoint_kills_proc_on_timeout(env_dirs):
     mock_proc.kill = MagicMock()
     mock_proc.wait = AsyncMock(side_effect=asyncio.TimeoutError)
     trainer_app._state.active_proc = mock_proc
+    trainer_app._state.busy = True
 
     client = TestClient(trainer_app.app)
     res = client.post("/cancel")
@@ -408,3 +411,79 @@ def test_train_emits_training_failed_with_stderr_tail(env_dirs):
     assert events[-1]["type"] == "error"
     assert events[-1]["code"] == "TRAINING_FAILED"
     assert "RuntimeError: invalid tensor shape" in events[-1]["message"]
+
+
+@pytest.mark.anyio
+async def test_cancel_during_handoff_ends_cancelled(env_dirs):
+    # /train has been accepted (busy) but the stream has not produced its first
+    # step yet: a /cancel arriving now must still end the job as cancelled.
+    req = trainer_app.TrainRequest(**_make_payload())
+    create_exec = AsyncMock()
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=create_exec):
+        response = await trainer_app.train(req)
+        await trainer_app.cancel()
+        events = []
+        async for chunk in response.body_iterator:
+            events.extend(_parse_sse_events(chunk))
+
+    assert events[-1] == {"type": "cancelled"}
+    create_exec.assert_not_called()
+    assert trainer_app._state.busy is False
+    assert trainer_app._state.cancel_requested is False
+    assert list(env_dirs["work_dir"].iterdir()) == []
+
+
+@pytest.mark.anyio
+async def test_cancel_while_idle_does_not_cancel_next_job(env_dirs):
+    await trainer_app.cancel()
+    assert trainer_app._state.cancel_requested is False
+
+    captured_args: list[str] = []
+
+    def _write_tmp_output():
+        for cmd_arg in captured_args:
+            if cmd_arg.startswith("--output_name="):
+                out_name = cmd_arg.split("=", 1)[1]
+                (env_dirs["lora_dir"] / f"{out_name}.safetensors").write_bytes(b"ok")
+
+    fake_proc = _make_fake_process([b"epoch 1/2\n"], returncode=0, on_wait=_write_tmp_output)
+
+    async def _fake_exec(*args, **kwargs):
+        captured_args.extend(str(a) for a in args)
+        return fake_proc
+
+    req = trainer_app.TrainRequest(**_make_payload())
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=_fake_exec):
+        response = await trainer_app.train(req)
+        events = []
+        async for chunk in response.body_iterator:
+            events.extend(_parse_sse_events(chunk))
+
+    assert events[-1]["type"] == "done"
+
+
+@pytest.mark.anyio
+async def test_stream_cancelled_before_first_step_releases_busy(env_dirs):
+    # Simulates a client disconnect observed before the generator ever starts:
+    # the generator's own finally never runs, so the response wrapper must
+    # release the busy flag.
+    req = trainer_app.TrainRequest(**_make_payload())
+    response = await trainer_app.train(req)
+    assert trainer_app._state.busy is True
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(_message):
+        # Block the response start so the generator cannot begin before the
+        # disconnect listener cancels the stream.
+        await asyncio.sleep(3600)
+
+    scope = {"type": "http", "asgi": {"spec_version": "2.3"}}
+    try:
+        await asyncio.wait_for(response(scope, receive, send), timeout=5)
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        pass
+
+    assert trainer_app._state.busy is False
+    assert trainer_app._state.cancel_requested is False
