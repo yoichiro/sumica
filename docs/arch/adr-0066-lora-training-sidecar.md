@@ -35,7 +35,7 @@ LoRA 学習には次の制約がありました。
 
 ## Consequences
 
-- LoRA 学習を Sumica の UI（🧪 LoRA モード）で完結でき、学習完了後は A1111 の LoRA 一覧へ即時反映され、ワンクリックで画像生成フォームに適用できます（適用時のトリガーワード保存は [[adr-0064-lora-checkpoint-keyword-injection]] の `sumica.loraKeywords.<name>` と同じキーを使います）。
+- LoRA 学習を Sumica の UI（🧪 LoRA作成 モード）で完結でき、学習完了後は A1111 の LoRA 一覧へ即時反映され、ワンクリックで画像生成フォームに適用できます（適用時のトリガーワード保存は [[adr-0064-lora-checkpoint-keyword-injection]] の `sumica.loraKeywords.<name>` と同じキーを使います）。
 - 運用上、Windows 側で動かすプロセスが 1 つ増え、Python の依存関係（FastAPI 等）と `sd-scripts` の導入・保守が必要になります。ただし機能自体はオプションで、未導入でも他機能は変わりません。
 - 学習中は A1111 のチェックポイントをアンロードするため、その間は画像生成が使えず、完了後に最初の生成でモデルが再ロードされます。`unload-checkpoint` 非対応の A1111 ビルドでは VRAM が解放されず、CUDA OOM になる可能性があります（その場合は `CUDA_OOM` エラーとして対処ヒントを表示します）。
 - 単一ユーザー・ローカル GPU 1 枚の前提のため、ジョブキューや同時実行はサポートしません（409 で拒否）。
