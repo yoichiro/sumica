@@ -131,7 +131,7 @@ Sumica can train your own Stable Diffusion LoRA (SD1.5 / SDXL) from gallery imag
    LORA_TRAINER_URL=http://localhost:7870
    ```
 
-Once the header's **LoRA Trainer** badge is green, switch to the 🧪 Train LoRA mode, add images, and start training.
+Once the header's **LoRA Trainer** badge is green, switch to 🧪 LoRA in the 📷 Image / 🎬 Video / 🧪 LoRA toggle, add images, and start training.
 
 ---
 
@@ -188,7 +188,7 @@ If you want to start them separately, `npm run dev:server` and `npm run dev:clie
 
 ### 🧪 LoRA training
 
-- **Train your own LoRA** (SD1.5 / SDXL) from the 🧪 Train LoRA mode — build the dataset from gallery images ("🧪 Add to LoRA") and PC uploads, with per-image captions (gallery prompts are cleaned automatically; uploads can be auto-captioned via A1111 interrogate), purpose-based presets (character / style / concept), live SSE progress (stage, epoch / step, loss, ETA) with cancel, and a one-click "🎨 Generate images with this LoRA" button that applies it to the image form. Requires the optional [LoRA Training Setup](#-lora-training-setup-windows-optional).
+- **Train your own LoRA** (SD1.5 / SDXL) from the 🧪 LoRA mode (the third option in the Image / Video / LoRA toggle) — build the dataset from gallery images ("🧪 Add to LoRA") and PC uploads, with per-image captions (gallery prompts are cleaned automatically; uploads can be auto-captioned via A1111 interrogate), purpose-based presets (character / style / concept), live SSE progress (stage, epoch / step, loss, ETA) with cancel, and a one-click "🎨 Generate images with this LoRA" button that applies it to the image form. Requires the optional [LoRA Training Setup](#-lora-training-setup-windows-optional).
 
 ### 🎨 UX
 

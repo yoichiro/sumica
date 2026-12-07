@@ -71,6 +71,7 @@ export const ja = {
     loadedEnhancedNegativeLabel: '❌ ネガティブプロンプト',
     modeImage: '📷 画像',
     modeVideo: '🎬 動画',
+    modeLora: '🧪 LoRA',
     videoSourceLabel: '元画像',
     videoSourceRemoveTitle: 'この画像を外す',
     videoSourceClearAllButton: '全解除',
@@ -329,9 +330,6 @@ export const ja = {
     applyToFilterToast: 'レシピをギャラリーフィルターに反映しました 🔍',
   },
   loraTrain: {
-    modeImage: '🎨 画像生成',
-    modeVideo: '🎬 動画生成',
-    modeLora: '🧪 LoRA作成',
     panelTitle: 'LoRA作成（学習）',
     loraName: 'LoRA名（ファイル名）',
     loraNamePlaceholder: 'my_heroine_v1',

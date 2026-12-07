@@ -73,6 +73,7 @@ export const en: typeof ja = {
     loadedEnhancedNegativeLabel: '❌ Negative prompt',
     modeImage: '📷 Image',
     modeVideo: '🎬 Video',
+    modeLora: '🧪 LoRA',
     videoSourceLabel: 'Source image',
     videoSourceRemoveTitle: 'Remove this image',
     videoSourceClearAllButton: 'Clear all',
@@ -330,9 +331,6 @@ export const en: typeof ja = {
     applyToFilterToast: 'Recipe applied to gallery filters 🔍',
   },
   loraTrain: {
-    modeImage: '🎨 Image',
-    modeVideo: '🎬 Video',
-    modeLora: '🧪 Train LoRA',
     panelTitle: 'Train LoRA',
     loraName: 'LoRA Name (Filename)',
     loraNamePlaceholder: 'my_heroine_v1',

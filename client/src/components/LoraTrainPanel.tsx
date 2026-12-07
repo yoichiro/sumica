@@ -7,6 +7,7 @@ import {
   type LoraTrainStage,
 } from '../utils/loraPresets';
 import { t } from '../i18n';
+import { MediaModeToggle, type MediaMode } from './MediaModeToggle';
 
 export interface LoraTrainProgressState {
   epoch: number;
@@ -58,6 +59,8 @@ export interface LoraTrainPanelProps {
   onStart: () => void;
   onCancel: () => void;
   onUseTrainedLora: () => void;
+  /** Switches the left column between Image / Video / LoRA; the toggle is hidden when omitted. */
+  onChangeMode?: (mode: MediaMode) => void;
 }
 
 function formatDuration(sec: number | null): string {
@@ -98,6 +101,7 @@ export function LoraTrainPanel({
   onStart,
   onCancel,
   onUseTrainedLora,
+  onChangeMode,
 }: LoraTrainPanelProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -109,7 +113,9 @@ export function LoraTrainPanel({
       : 0;
 
   return (
-    <div className="glass-panel" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+    <div className="glass-panel" style={{ padding: '24px', borderRadius: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {/* Same Image / Video / LoRA switch as ControlPanel, so the user can leave LoRA mode */}
+      {onChangeMode && <MediaModeToggle mode="lora" onChange={onChangeMode} />}
       <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>{t.loraTrain.panelTitle}</h2>
 
       {!trainerConnected && (

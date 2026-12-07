@@ -47,6 +47,19 @@ describe('LoraTrainPanel', () => {
     onUseTrainedLora: vi.fn(),
   };
 
+  it('omits the mode toggle when onChangeMode is not provided', () => {
+    render(<LoraTrainPanel {...baseProps} />);
+    expect(screen.queryByRole('button', { name: t.controlPanel.modeImage })).toBeNull();
+  });
+
+  it('shows the mode toggle with LoRA active and lets the user switch back to image', () => {
+    const onChangeMode = vi.fn();
+    render(<LoraTrainPanel {...baseProps} onChangeMode={onChangeMode} />);
+    expect(screen.getByRole('button', { name: t.controlPanel.modeLora })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: t.controlPanel.modeImage }));
+    expect(onChangeMode).toHaveBeenCalledWith('image');
+  });
+
   it('disables start button when trainer is offline', () => {
     render(<LoraTrainPanel {...baseProps} trainerConnected={false} />);
     expect(screen.getByTestId('lora-train-start-btn')).toBeDisabled();

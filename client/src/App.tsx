@@ -20,6 +20,7 @@ import {
   type LoraCompletedInfo,
   type LoraTrainErrorInfo,
 } from './components/LoraTrainPanel';
+import type { MediaMode } from './components/MediaModeToggle';
 import { cleanPromptForCaption } from './utils/loraCaption';
 import {
   getLoraPresetParams,
@@ -1139,12 +1140,10 @@ function App() {
     setLoraMode(true);
   };
 
-  const handleSetVideoMode = (next: boolean) => {
-    if (next) {
-      enterVideoMode();
-    } else {
-      setVideoMode(false);
-    }
+  const handleChangeMode = (mode: MediaMode) => {
+    if (mode === 'video') enterVideoMode();
+    else if (mode === 'lora') enterLoraMode();
+    else enterImageMode();
   };
 
   const availableLoraBaseModels = useMemo(
@@ -3173,42 +3172,6 @@ function App() {
         onToggleNotifications={toggleNotifications}
       />
 
-      {/* MODE SWITCHER BAR */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '8px',
-          padding: '0 20px 12px 20px',
-          flexShrink: 0,
-        }}
-      >
-        {(
-          [
-            { id: 'image', label: t.loraTrain.modeImage, active: !videoMode && !loraMode, onClick: enterImageMode },
-            { id: 'video', label: t.loraTrain.modeVideo, active: videoMode && !loraMode, onClick: enterVideoMode },
-            { id: 'lora', label: t.loraTrain.modeLora, active: loraMode, onClick: enterLoraMode },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={tab.onClick}
-            style={{
-              padding: '8px 16px',
-              borderRadius: '12px',
-              border: tab.active ? '2px solid var(--pop-blue)' : '1.5px solid var(--panel-border)',
-              background: tab.active ? 'var(--pop-blue)' : 'var(--panel-bg)',
-              color: tab.active ? '#fff' : 'var(--text-secondary)',
-              fontSize: '13px',
-              fontWeight: 800,
-              cursor: 'pointer',
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
       {/* MAIN CONTAINER */}
       <main style={{ 
         flex: 1, 
@@ -3249,6 +3212,7 @@ function App() {
                 onStart={handleStartLoraTrain}
                 onCancel={handleCancelLoraTrain}
                 onUseTrainedLora={handleUseTrainedLora}
+                onChangeMode={handleChangeMode}
               />
             </div>
             <div style={{ minHeight: 0, overflowY: 'auto' }}>
@@ -3346,7 +3310,7 @@ function App() {
           onClearLoadedEnhanced={clearLoadedEnhanced}
           // Video-mode state and handlers (Task 5, Plan 2).
           videoMode={videoMode}
-          setVideoMode={handleSetVideoMode}
+          onChangeMode={handleChangeMode}
           videoSourceImages={videoSourceImages}
           onRemoveVideoSourceAt={removeVideoSourceImageAt}
           onClearVideoSources={() => setVideoSourceImages([])}
