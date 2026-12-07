@@ -44,8 +44,15 @@ export type LoraTrainSseEvent =
 
 const LORA_NAME_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
+// Windows device names are unusable as file names; rejected in all three layers.
+const WINDOWS_RESERVED_NAME_REGEX = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
 export function isValidLoraName(name: string): boolean {
-  return typeof name === 'string' && LORA_NAME_REGEX.test(name);
+  return (
+    typeof name === 'string' &&
+    LORA_NAME_REGEX.test(name) &&
+    !WINDOWS_RESERVED_NAME_REGEX.test(name)
+  );
 }
 
 const PRESET_TABLE: Record<Architecture, Record<LoraPresetKind, LoraTrainParams>> = {

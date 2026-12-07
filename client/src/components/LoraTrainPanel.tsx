@@ -47,6 +47,8 @@ export interface LoraTrainPanelProps {
   overwrite: boolean;
   setOverwrite: (overwrite: boolean) => void;
   datasetCount: number;
+  /** True while any caption interrogation is in flight; blocks Start. */
+  captioning?: boolean;
   trainerConnected: boolean;
   training: boolean;
   stage: LoraTrainStage | null;
@@ -86,6 +88,7 @@ export function LoraTrainPanel({
   overwrite,
   setOverwrite,
   datasetCount,
+  captioning = false,
   trainerConnected,
   training,
   stage,
@@ -99,7 +102,7 @@ export function LoraTrainPanel({
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const validName = isValidLoraName(loraName);
-  const canStart = trainerConnected && datasetCount > 0 && validName && Boolean(baseModel) && !training;
+  const canStart = trainerConnected && datasetCount > 0 && validName && Boolean(baseModel) && !training && !captioning;
   const progressPct =
     progress && progress.totalSteps > 0
       ? Math.min(100, Math.round((progress.step / progress.totalSteps) * 100))

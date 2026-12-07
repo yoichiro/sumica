@@ -387,6 +387,7 @@ export const ja = {
     stagedToast: (n: number) => `${n}枚をLoRA学習データセットに追加しました 🧪`,
     stagedNothingToast: '追加できる画像がありません（動画は対象外、または追加済み）',
     cancelledToast: 'LoRA学習をキャンセルしました 🛑',
+    streamEndedMessage: '学習ストリームが結果なしで終了しました。トレーナーのウィンドウとLoRAフォルダを確認してください。',
     failedToast: (msg: string) => `LoRA学習に失敗しました: ${msg}`,
   },
 };

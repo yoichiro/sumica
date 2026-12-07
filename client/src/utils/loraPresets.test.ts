@@ -164,3 +164,13 @@ describe('parseLoraSseEvents', () => {
     expect(result.remainder).toBe('');
   });
 });
+
+describe('isValidLoraName reserved Windows device names', () => {
+  it.each(['CON', 'con', 'Prn', 'AUX', 'nul', 'COM1', 'com9', 'LPT1', 'lpt9'])('rejects %s', (name) => {
+    expect(isValidLoraName(name)).toBe(false);
+  });
+
+  it.each(['COM0', 'COM10', 'LPT0', 'CONSOLE', 'con_1', 'nul-x'])('still accepts %s', (name) => {
+    expect(isValidLoraName(name)).toBe(true);
+  });
+});

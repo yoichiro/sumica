@@ -63,6 +63,11 @@ describe('LoraTrainPanel', () => {
     expect(screen.getByTestId('lora-train-start-btn')).toBeDisabled();
   });
 
+  it('disables start button while captions are still being generated', () => {
+    render(<LoraTrainPanel {...baseProps} captioning={true} />);
+    expect(screen.getByTestId('lora-train-start-btn')).toBeDisabled();
+  });
+
   it('shows low image count warning when datasetCount is between 1 and 4', () => {
     render(<LoraTrainPanel {...baseProps} datasetCount={3} />);
     expect(screen.getByTestId('lora-low-count-warning')).toBeInTheDocument();
@@ -308,8 +313,9 @@ describe('LoraDatasetPanel', () => {
     fireEvent.change(screen.getByLabelText(t.loraTrain.interrogateModel), { target: { value: 'clip' } });
     expect(setInterrogateModel).toHaveBeenCalledWith('clip');
 
+    // Non-reentrant: ignored while an interrogation is already in flight.
     fireEvent.click(screen.getByText(t.loraTrain.autoCaptionAll));
-    expect(onAutoCaptionEmpty).toHaveBeenCalledTimes(1);
+    expect(onAutoCaptionEmpty).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText(t.loraTrain.clearDataset));
     expect(onClearAll).toHaveBeenCalledTimes(1);
@@ -361,5 +367,43 @@ describe('LoraDatasetPanel', () => {
       dataTransfer: { files: [file] },
     });
     expect(onUploadFiles).toHaveBeenCalledWith([file]);
+  });
+
+  it('fires caption-empty when no caption is loading', () => {
+    const onAutoCaptionEmpty = vi.fn();
+    render(
+      <LoraDatasetPanel
+        items={sampleItems}
+        interrogateModel="deepdanbooru"
+        setInterrogateModel={vi.fn()}
+        disabled={false}
+        onUploadFiles={vi.fn()}
+        onUpdateCaption={vi.fn()}
+        onRemoveItem={vi.fn()}
+        onClearAll={vi.fn()}
+        onAutoCaptionOne={vi.fn()}
+        onAutoCaptionEmpty={onAutoCaptionEmpty}
+      />
+    );
+    fireEvent.click(screen.getByText(t.loraTrain.autoCaptionAll));
+    expect(onAutoCaptionEmpty).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables the caption-empty button while any caption is loading', () => {
+    render(
+      <LoraDatasetPanel
+        items={[{ ...sampleItems[0], captionStatus: 'loading' }]}
+        interrogateModel="deepdanbooru"
+        setInterrogateModel={vi.fn()}
+        disabled={false}
+        onUploadFiles={vi.fn()}
+        onUpdateCaption={vi.fn()}
+        onRemoveItem={vi.fn()}
+        onClearAll={vi.fn()}
+        onAutoCaptionOne={vi.fn()}
+        onAutoCaptionEmpty={vi.fn()}
+      />
+    );
+    expect(screen.getByText(t.loraTrain.autoCaptionAll).closest('button')).toBeDisabled();
   });
 });

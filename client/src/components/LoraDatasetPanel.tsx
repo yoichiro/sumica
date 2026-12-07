@@ -42,6 +42,7 @@ export function LoraDatasetPanel({
 }: LoraDatasetPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const captionBusy = items.some((item) => item.captionStatus === 'loading');
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -72,7 +73,7 @@ export function LoraDatasetPanel({
           </label>
           <button
             type="button"
-            disabled={disabled || items.length === 0}
+            disabled={disabled || items.length === 0 || captionBusy}
             onClick={onAutoCaptionEmpty}
             style={{
               fontSize: '12px',
@@ -81,7 +82,7 @@ export function LoraDatasetPanel({
               border: '1px solid var(--panel-border)',
               background: 'var(--panel-bg-sunk)',
               color: 'var(--text-primary)',
-              cursor: disabled || items.length === 0 ? 'not-allowed' : 'pointer',
+              cursor: disabled || items.length === 0 || captionBusy ? 'not-allowed' : 'pointer',
             }}
           >
             {t.loraTrain.autoCaptionAll}

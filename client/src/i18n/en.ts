@@ -388,6 +388,7 @@ export const en: typeof ja = {
     stagedToast: (n) => `Added ${n} image${n === 1 ? '' : 's'} to LoRA dataset 🧪`,
     stagedNothingToast: 'No eligible images to add (videos excluded or already staged)',
     cancelledToast: 'LoRA training cancelled 🛑',
+    streamEndedMessage: 'The training stream ended without a result. Check the trainer window and the LoRA folder.',
     failedToast: (msg) => `LoRA training failed: ${msg}`,
   },
 };

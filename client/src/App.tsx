@@ -1105,6 +1105,13 @@ function App() {
   const [loraTrainError, setLoraTrainError] = useState<LoraTrainErrorInfo | null>(null);
 
   const loraDatasetRef = useRef<LoraDatasetItem[]>([]);
+  const autoCaptionAllRunningRef = useRef(false);
+  // Cancel plumbing for the /lora-train/start request: the ref survives the
+  // async image preparation, and the controller aborts the fetch until the
+  // response stream has opened (after that the server relays the cancel).
+  const loraCancelRequestedRef = useRef(false);
+  const loraStartAbortRef = useRef<AbortController | null>(null);
+  const loraStreamOpenRef = useRef(false);
   loraDatasetRef.current = loraDataset;
 
   useEffect(() => {
@@ -1265,7 +1272,10 @@ function App() {
 
   const handleAutoCaptionOne = async (id: string) => {
     const target = loraDatasetRef.current.find((item) => item.id === id);
-    if (!target) return;
+    if (!target || target.captionStatus === 'loading') return;
+    // Remember the caption at request start so an edit made while the
+    // interrogation is in flight is never overwritten by its result.
+    const captionAtStart = target.caption;
 
     setLoraDataset((prev) =>
       prev.map((item) => (item.id === id ? { ...item, captionStatus: 'loading' } : item)),
@@ -1285,7 +1295,12 @@ function App() {
       setLoraDataset((prev) =>
         prev.map((item) =>
           item.id === id
-            ? { ...item, caption: data.caption ?? item.caption, captionStatus: 'done' }
+            ? {
+                ...item,
+                caption:
+                  item.caption === captionAtStart ? (data.caption ?? item.caption) : item.caption,
+                captionStatus: 'done',
+              }
             : item,
         ),
       );
@@ -1297,13 +1312,24 @@ function App() {
   };
 
   const handleAutoCaptionEmpty = async () => {
-    const emptyItems = loraDatasetRef.current.filter((item) => !item.caption.trim());
-    for (const item of emptyItems) {
-      await handleAutoCaptionOne(item.id);
+    if (autoCaptionAllRunningRef.current) return;
+    autoCaptionAllRunningRef.current = true;
+    try {
+      const emptyItems = loraDatasetRef.current.filter((item) => !item.caption.trim());
+      for (const item of emptyItems) {
+        await handleAutoCaptionOne(item.id);
+      }
+    } finally {
+      autoCaptionAllRunningRef.current = false;
     }
   };
 
   const handleStartLoraTrain = async () => {
+    loraCancelRequestedRef.current = false;
+    const abortController = new AbortController();
+    loraStartAbortRef.current = abortController;
+    loraStreamOpenRef.current = false;
+    let terminalEventSeen = false;
     setLoraTraining(true);
     setLoraCompleted(null);
     setLoraTrainError(null);
@@ -1318,9 +1344,15 @@ function App() {
         })),
       );
 
+      if (loraCancelRequestedRef.current) {
+        addToast(t.loraTrain.cancelledToast, 'success');
+        return;
+      }
+
       const res = await fetch(`${API_BASE}/lora-train/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: abortController.signal,
         body: JSON.stringify({
           loraName,
           architecture: loraTrainArch,
@@ -1351,6 +1383,7 @@ function App() {
       if (!reader) {
         throw new Error('Missing response stream');
       }
+      loraStreamOpenRef.current = true;
 
       const decoder = new TextDecoder();
       let buffer = '';
@@ -1376,6 +1409,7 @@ function App() {
               etaSec: ev.etaSec,
             });
           } else if (ev.type === 'done') {
+            terminalEventSeen = true;
             setLoraCompleted({
               loraName: ev.loraName,
               filename: ev.filename,
@@ -1385,23 +1419,53 @@ function App() {
             await fetchSdLoras();
             addToast(t.loraTrain.doneTitle(ev.loraName), 'success');
           } else if (ev.type === 'cancelled') {
+            terminalEventSeen = true;
             addToast(t.loraTrain.cancelledToast, 'success');
           } else if (ev.type === 'error') {
+            terminalEventSeen = true;
             setLoraTrainError({ code: ev.code, message: ev.message });
             addToast(t.loraTrain.failedToast(ev.message), 'error');
           }
         }
       }
+
+      if (!terminalEventSeen) {
+        // The stream closed without done / cancelled / error: surface it.
+        if (loraCancelRequestedRef.current) {
+          addToast(t.loraTrain.cancelledToast, 'success');
+        } else {
+          const message = t.loraTrain.streamEndedMessage;
+          setLoraTrainError({ code: 'TRAIN_STREAM_ENDED', message });
+          addToast(t.loraTrain.failedToast(message), 'error');
+        }
+      }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setLoraTrainError({ code: 'TRAIN_STREAM_ERROR', message });
-      addToast(t.loraTrain.failedToast(message), 'error');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        // Aborted by handleCancelLoraTrain before the stream opened.
+        addToast(t.loraTrain.cancelledToast, 'success');
+      } else {
+        const message = err instanceof Error ? err.message : String(err);
+        setLoraTrainError({ code: 'TRAIN_STREAM_ERROR', message });
+        addToast(t.loraTrain.failedToast(message), 'error');
+      }
     } finally {
+      if (loraStartAbortRef.current === abortController) {
+        loraStartAbortRef.current = null;
+      }
+      loraStreamOpenRef.current = false;
       setLoraTraining(false);
     }
   };
 
   const handleCancelLoraTrain = async () => {
+    loraCancelRequestedRef.current = true;
+    // Before the stream opens nothing server-side is cancellable yet, so abort
+    // the pending request (the server then cancels the trainer on disconnect).
+    // Once it has opened, the POST below stops the running job.
+    const controller = loraStartAbortRef.current;
+    if (controller && !loraStreamOpenRef.current) {
+      controller.abort();
+    }
     try {
       await fetch(`${API_BASE}/lora-train/cancel`, { method: 'POST' });
     } catch {
@@ -3174,6 +3238,7 @@ function App() {
                 onSelectPreset={handleSelectLoraPreset}
                 params={loraTrainParams}
                 setParams={setLoraTrainParams}
+                captioning={loraDataset.some((item) => item.captionStatus === 'loading')}
                 datasetCount={loraDataset.length}
                 training={loraTraining}
                 trainerConnected={Boolean(health?.loraTrainer?.connected)}
