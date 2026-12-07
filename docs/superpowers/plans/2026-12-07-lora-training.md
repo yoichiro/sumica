@@ -42,7 +42,7 @@
   - `parse_tqdm_progress(line: str) -> dict | None`
   - `is_cuda_oom(text: str) -> bool`
 
-- [ ] **Step 1: Create `trainer/requirements.txt`, `trainer/.env.example`, and `trainer/__init__.py`**
+- [x] **Step 1: Create `trainer/requirements.txt`, `trainer/.env.example`, and `trainer/__init__.py`**
 
 ```txt
 # trainer/requirements.txt
@@ -66,7 +66,7 @@ PYTHON_BIN=
 
 Create empty `trainer/__init__.py`.
 
-- [ ] **Step 2: Write failing tests in `trainer/tests/test_core.py`**
+- [x] **Step 2: Write failing tests in `trainer/tests/test_core.py`**
 
 ```python
 import base64
@@ -172,12 +172,12 @@ def test_is_cuda_oom():
     assert not is_cuda_oom("normal training info")
 ```
 
-- [ ] **Step 3: Run pytest to verify it fails**
+- [x] **Step 3: Run pytest to verify it fails**
 
 Run: `pytest trainer/tests/test_core.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'trainer.core'`
 
-- [ ] **Step 4: Implement `trainer/core.py`**
+- [x] **Step 4: Implement `trainer/core.py`**
 
 ```python
 import base64
@@ -335,12 +335,12 @@ def is_cuda_oom(text: str) -> bool:
     return bool(OOM_RE.search(text))
 ```
 
-- [ ] **Step 5: Run pytest to verify all tests pass**
+- [x] **Step 5: Run pytest to verify all tests pass**
 
 Run: `pytest trainer/tests/test_core.py -v`
 Expected: PASS (all 7 tests pass)
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add trainer/requirements.txt trainer/.env.example trainer/__init__.py trainer/core.py trainer/tests/test_core.py
@@ -362,7 +362,7 @@ git commit -m "feat(trainer): add core dataset staging, command builder, and pro
   - `POST /train` → `text/event-stream` (`stage`, `progress`, `done`, `cancelled`, `error`)
   - `POST /cancel` → `{ success: true }`
 
-- [ ] **Step 1: Write failing tests in `trainer/tests/test_app.py`**
+- [x] **Step 1: Write failing tests in `trainer/tests/test_app.py`**
 
 ```python
 import json
@@ -462,12 +462,12 @@ def test_train_streams_progress_and_renames_output(tmp_path: Path, monkeypatch):
     assert list(work.iterdir()) == []
 ```
 
-- [ ] **Step 2: Run pytest to verify it fails**
+- [x] **Step 2: Run pytest to verify it fails**
 
 Run: `pytest trainer/tests/test_app.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'trainer.app'`
 
-- [ ] **Step 3: Implement `trainer/app.py`**
+- [x] **Step 3: Implement `trainer/app.py`**
 
 ```python
 import json
@@ -724,12 +724,12 @@ if __name__ == "__main__":
     uvicorn.run("trainer.app:app", host="0.0.0.0", port=TRAINER_PORT, reload=False)
 ```
 
-- [ ] **Step 4: Run pytest to verify all trainer tests pass**
+- [x] **Step 4: Run pytest to verify all trainer tests pass**
 
 Run: `pytest trainer/tests -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add trainer/app.py trainer/tests/test_app.py
@@ -756,7 +756,7 @@ git commit -m "feat(trainer): add FastAPI SSE training service and cancel endpoi
   - `cancelLoraTraining(trainerUrl: string): Promise<void>`
   - `parseSseChunk(chunk: string): { events: Record<string, unknown>[]; remainder: string }`
 
-- [ ] **Step 1: Write failing tests in `server/loraTrainer.test.ts`**
+- [x] **Step 1: Write failing tests in `server/loraTrainer.test.ts`**
 
 ```ts
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -832,12 +832,12 @@ describe('parseSseChunk', () => {
 });
 ```
 
-- [ ] **Step 2: Run server tests to verify failure**
+- [x] **Step 2: Run server tests to verify failure**
 
 Run: `npm run test:run --prefix server -- loraTrainer.test.ts`
 Expected: FAIL with cannot find module `./loraTrainer.js`
 
-- [ ] **Step 3: Implement `server/loraTrainer.ts`**
+- [x] **Step 3: Implement `server/loraTrainer.ts`**
 
 ```ts
 import axios from 'axios';
@@ -922,12 +922,12 @@ export function parseSseChunk(chunk: string): { events: Record<string, unknown>[
 }
 ```
 
-- [ ] **Step 4: Run server tests and typecheck**
+- [x] **Step 4: Run server tests and typecheck**
 
 Run: `npm run test:run --prefix server && npm run typecheck --prefix server`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add server/loraTrainer.ts server/loraTrainer.test.ts
@@ -950,14 +950,14 @@ git commit -m "feat(server): add loraTrainer client helpers and unit tests"
   - `POST /api/lora-train/start` (SSE, `250mb` JSON limit)
   - `POST /api/lora-train/cancel`
 
-- [ ] **Step 1: Add `LORA_TRAINER_URL` to `server/.env.example`**
+- [x] **Step 1: Add `LORA_TRAINER_URL` to `server/.env.example`**
 
 Append:
 ```env
 LORA_TRAINER_URL=http://localhost:7870
 ```
 
-- [ ] **Step 2: Wire `loraTrainer` into `server/index.ts`**
+- [x] **Step 2: Wire `loraTrainer` into `server/index.ts`**
 
 1. Import helpers from `./loraTrainer.js`:
    `isValidLoraName`, `checkLoraTrainer`, `interrogateImage`, `unloadSdCheckpoint`, `refreshSdLoras`, `cancelLoraTraining`, `parseSseChunk`.
@@ -1052,12 +1052,12 @@ LORA_TRAINER_URL=http://localhost:7870
    });
    ```
 
-- [ ] **Step 3: Run server typecheck and tests**
+- [x] **Step 3: Run server typecheck and tests**
 
 Run: `npm run typecheck --prefix server && npm run test:run --prefix server`
 Expected: PASS
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add server/index.ts server/.env.example
@@ -1085,7 +1085,7 @@ git commit -m "feat(server): add LoRA training SSE routes and health integration
   - `isValidLoraName(name: string): boolean`
   - `parseLoraSseEvents(chunk: string): { events: LoraTrainSseEvent[]; remainder: string }`
 
-- [ ] **Step 1: Write failing tests in `client/src/utils/loraCaption.test.ts` and `client/src/utils/loraPresets.test.ts`**
+- [x] **Step 1: Write failing tests in `client/src/utils/loraCaption.test.ts` and `client/src/utils/loraPresets.test.ts`**
 
 ```ts
 // client/src/utils/loraCaption.test.ts
@@ -1146,12 +1146,12 @@ describe('parseLoraSseEvents', () => {
 });
 ```
 
-- [ ] **Step 2: Run client Vitest to verify failure**
+- [x] **Step 2: Run client Vitest to verify failure**
 
 Run: `npm run test:run --prefix client -- loraCaption loraPresets`
 Expected: FAIL (modules not found)
 
-- [ ] **Step 3: Implement `client/src/utils/loraCaption.ts` and `client/src/utils/loraPresets.ts`**
+- [x] **Step 3: Implement `client/src/utils/loraCaption.ts` and `client/src/utils/loraPresets.ts`**
 
 ```ts
 // client/src/utils/loraCaption.ts
@@ -1283,12 +1283,12 @@ export function parseLoraSseEvents(chunk: string): { events: LoraTrainSseEvent[]
 }
 ```
 
-- [ ] **Step 4: Run client tests**
+- [x] **Step 4: Run client tests**
 
 Run: `npm run test:run --prefix client -- loraCaption loraPresets`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add client/src/utils/loraCaption.ts client/src/utils/loraCaption.test.ts client/src/utils/loraPresets.ts client/src/utils/loraPresets.test.ts
@@ -1308,7 +1308,7 @@ git commit -m "feat(client): add LoRA caption cleaner, presets, and SSE parser u
 - Consumes: `t.header` and `t.loraTrain` dictionaries
 - Produces: `HealthStatus.loraTrainer` field and `t.loraTrain` keys for Tasks 7 & 8
 
-- [ ] **Step 1: Add `loraTrain` section to `client/src/i18n/ja.ts` and `client/src/i18n/en.ts`**
+- [x] **Step 1: Add `loraTrain` section to `client/src/i18n/ja.ts` and `client/src/i18n/en.ts`**
 
 Add matching keys in both `ja.ts` and `en.ts` for:
 - Mode label (`modeLora`: `'🧪 LoRA作成'` / `'🧪 Train LoRA'`)
@@ -1317,7 +1317,7 @@ Add matching keys in both `ja.ts` and `en.ts` for:
 - Stage labels (`stages: { unloading_sd, staging_dataset, caching_latents, training, refreshing_sd }`)
 - Completion & error labels (`doneTitle`, `useThisLora`, `oomHint`, `loraExistsHint`, `stagedToast`, `cancelledToast`, `failedToast`).
 
-- [ ] **Step 2: Update `HealthStatus` and render `LoRA Trainer` badge in `client/src/components/AppHeader.tsx`**
+- [x] **Step 2: Update `HealthStatus` and render `LoRA Trainer` badge in `client/src/components/AppHeader.tsx`**
 
 Extend `HealthStatus`:
 ```ts
@@ -1330,12 +1330,12 @@ export interface HealthStatus {
 ```
 Add a `<ServiceStatusBadge label="LoRA Trainer" checking={healthChecking} connected={Boolean(health?.loraTrainer?.connected)} />` next to the existing ComfyUI badge.
 
-- [ ] **Step 3: Run client build and lint to verify types**
+- [x] **Step 3: Run client build and lint to verify types**
 
 Run: `npm run build --prefix client && npm run lint --prefix client`
 Expected: PASS
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add client/src/i18n/ja.ts client/src/i18n/en.ts client/src/components/AppHeader.tsx
@@ -1358,7 +1358,7 @@ git commit -m "feat(client): add LoRA training i18n strings and header health ba
   - `LoraDatasetPanel` component
   - `LoraTrainPanel` component
 
-- [ ] **Step 1: Write failing tests in `client/src/components/LoraTrainPanel.test.tsx`**
+- [x] **Step 1: Write failing tests in `client/src/components/LoraTrainPanel.test.tsx`**
 
 ```tsx
 import { describe, it, expect, vi } from 'vitest';
@@ -1422,12 +1422,12 @@ describe('LoraTrainPanel', () => {
 });
 ```
 
-- [ ] **Step 2: Run Vitest to verify failure**
+- [x] **Step 2: Run Vitest to verify failure**
 
 Run: `npm run test:run --prefix client -- LoraTrainPanel.test.tsx`
 Expected: FAIL (module not found)
 
-- [ ] **Step 3: Implement `LoraDatasetPanel.tsx` and `LoraTrainPanel.tsx`**
+- [x] **Step 3: Implement `LoraDatasetPanel.tsx` and `LoraTrainPanel.tsx`**
 
 - `LoraDatasetPanel.tsx`:
   - Exports `LoraDatasetItem` (`id`, `source`, `previewUrl`, `fullImageUrl?`, `file?`, `caption`, `captionStatus`).
@@ -1443,12 +1443,12 @@ Expected: FAIL (module not found)
   - On `completedLora`: success banner with one-click `data-testid="lora-use-trained-btn"` button.
   - On `errorInfo`: error alert box with OOM-specific actionable advice when `errorInfo.code === 'CUDA_OOM'`.
 
-- [ ] **Step 4: Run Vitest and lint**
+- [x] **Step 4: Run Vitest and lint**
 
 Run: `npm run test:run --prefix client -- LoraTrainPanel.test.tsx && npm run lint --prefix client`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add client/src/components/LoraDatasetPanel.tsx client/src/components/LoraTrainPanel.tsx client/src/components/LoraTrainPanel.test.tsx
@@ -1468,7 +1468,7 @@ git commit -m "feat(client): add LoraTrainPanel and LoraDatasetPanel components"
 - Consumes: `LoraTrainPanel`, `LoraDatasetPanel`, `LoraDatasetItem`, `cleanPromptForCaption`, `getLoraPresetParams`, `parseLoraSseEvents`
 - Produces: End-to-end LoRA training mode in Sumica UI
 
-- [ ] **Step 1: Add mode toggle & LoRA training state/handlers in `client/src/App.tsx`**
+- [x] **Step 1: Add mode toggle & LoRA training state/handlers in `client/src/App.tsx`**
 
 1. Add `loraMode` state (mutually exclusive with `videoMode` — switching to `loraMode` sets `videoMode(false)` and vice versa; add a clean mode bar or button so user can switch between Image / Video / LoRA Training).
 2. Add state: `loraDataset: LoraDatasetItem[]`, `loraTrainName`, `loraTrainArch`, `loraTrainBaseModel`, `loraTrainTriggerWord`, `loraTrainPreset`, `loraTrainParams`, `loraTrainOverwrite`, `loraInterrogateModel`, `loraTraining`, `loraTrainStage`, `loraTrainProgress`, `loraCompleted`, `loraTrainError`.
@@ -1487,16 +1487,16 @@ git commit -m "feat(client): add LoraTrainPanel and LoraDatasetPanel components"
    - Selects `{ name: loraCompleted.loraName, weight: 0.8, keywords: loraCompleted.triggerWord }` in `selectedLoras`.
 7. When `loraMode` is true, render `<LoraTrainPanel />` in the left column and `<LoraDatasetPanel />` in the right column.
 
-- [ ] **Step 2: Add "🧪 LoRA学習に追加" action to `HistoryGallery.tsx` and `Lightbox.tsx`**
+- [x] **Step 2: Add "🧪 LoRA学習に追加" action to `HistoryGallery.tsx` and `Lightbox.tsx`**
 
 - Pass `onAddToLoraDataset` prop from `App.tsx` to `HistoryGallery` (bulk action on selected items) and `Lightbox` (single-image action button next to "🎬 動画にする").
 
-- [ ] **Step 3: Run full client test suite, lint, and production build**
+- [x] **Step 3: Run full client test suite, lint, and production build**
 
 Run: `npm run test:run --prefix client && npm run lint --prefix client && npm run build --prefix client`
 Expected: PASS
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add client/src/App.tsx client/src/components/HistoryGallery.tsx client/src/components/Lightbox.tsx
@@ -1513,7 +1513,7 @@ git commit -m "feat(client): wire LoRA training mode, gallery staging, and one-c
 - Modify: `CLAUDE.md`
 - Create: `docs/arch/adr-0066-lora-training-sidecar.md`
 
-- [ ] **Step 1: Update `README.md` and `README_ja.md`**
+- [x] **Step 1: Update `README.md` and `README_ja.md`**
 
 Add a "LoRA Training Setup (Windows)" section explaining:
 - Installing `kohya-ss/sd-scripts`
@@ -1521,11 +1521,11 @@ Add a "LoRA Training Setup (Windows)" section explaining:
 - Copying `trainer/.env.example` → `trainer/.env` and configuring `SD_SCRIPTS_DIR`, `SD_MODELS_DIR`, `SD_LORA_OUTPUT_DIR`
 - Starting `python -m trainer.app` on Windows and setting `LORA_TRAINER_URL` in `server/.env`.
 
-- [ ] **Step 2: Update `CLAUDE.md` and add `docs/arch/adr-0066-lora-training-sidecar.md`**
+- [x] **Step 2: Update `CLAUDE.md` and add `docs/arch/adr-0066-lora-training-sidecar.md`**
 
 Document the LoRA training pipeline, new server endpoints, `trainer/` sidecar, and record the architectural decision (Windows FastAPI + `sd-scripts` sidecar vs. Gradio API vs. WSL2 direct execution) in ADR-0066.
 
-- [ ] **Step 3: Run full verification across all 3 packages**
+- [x] **Step 3: Run full verification across all 3 packages**
 
 Run:
 ```bash
@@ -1538,7 +1538,7 @@ pytest trainer/tests -v
 ```
 Expected: All checks PASS with zero errors.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add README.md README_ja.md CLAUDE.md docs/arch/adr-0066-lora-training-sidecar.md
