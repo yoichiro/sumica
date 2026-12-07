@@ -74,12 +74,16 @@ def env_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     trainer_app._state.cancel_requested = False
     trainer_app._state.active_proc = None
 
-    return {
+    yield {
         "models_dir": models_dir,
         "lora_dir": lora_dir,
         "work_dir": work_dir,
         "sd_scripts_dir": sd_scripts_dir,
     }
+
+    trainer_app._state.busy = False
+    trainer_app._state.cancel_requested = False
+    trainer_app._state.active_proc = None
 
 
 def test_health_endpoint(env_dirs):
@@ -94,6 +98,8 @@ def test_cancel_endpoint_sets_flag_and_terminates_proc(env_dirs):
     mock_proc.pid = 12345
     mock_proc.returncode = None
     mock_proc.terminate = MagicMock()
+    mock_proc.kill = MagicMock()
+    mock_proc.wait = AsyncMock(return_value=0)
     trainer_app._state.active_proc = mock_proc
 
     client = TestClient(trainer_app.app)
@@ -102,6 +108,23 @@ def test_cancel_endpoint_sets_flag_and_terminates_proc(env_dirs):
     assert res.json() == {"success": True}
     assert trainer_app._state.cancel_requested is True
     mock_proc.terminate.assert_called_once()
+    mock_proc.kill.assert_not_called()
+
+
+def test_cancel_endpoint_kills_proc_on_timeout(env_dirs):
+    mock_proc = MagicMock()
+    mock_proc.pid = 12345
+    mock_proc.returncode = None
+    mock_proc.terminate = MagicMock()
+    mock_proc.kill = MagicMock()
+    mock_proc.wait = AsyncMock(side_effect=asyncio.TimeoutError)
+    trainer_app._state.active_proc = mock_proc
+
+    client = TestClient(trainer_app.app)
+    res = client.post("/cancel")
+    assert res.status_code == 200
+    mock_proc.terminate.assert_called_once()
+    mock_proc.kill.assert_called_once()
 
 
 def test_train_returns_409_when_busy(env_dirs):
@@ -311,3 +334,77 @@ def test_train_rejects_invalid_architecture_with_422(env_dirs):
     client = TestClient(trainer_app.app)
     res = client.post("/train", json=_make_payload(architecture="flux"))
     assert res.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_train_disconnect_terminates_active_proc_and_resets_busy(env_dirs):
+    fake_proc = _make_fake_process([b"epoch 1/2\n"], returncode=None)
+    fake_proc.wait = AsyncMock(return_value=-15)
+
+    async def _fake_exec(*args, **kwargs):
+        return fake_proc
+
+    req = trainer_app.TrainRequest(**_make_payload())
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=_fake_exec):
+        response = await trainer_app.train(req)
+        agen = response.body_iterator
+        # Consume staging_dataset and training stage events, then close stream early
+        await agen.__anext__()
+        await agen.__anext__()
+        await agen.aclose()
+
+    fake_proc.terminate.assert_called_once()
+    assert trainer_app._state.busy is False
+    assert trainer_app._state.active_proc is None
+    assert list(env_dirs["work_dir"].iterdir()) == []
+
+
+def test_train_caching_latents_tqdm_does_not_trigger_training_early(env_dirs):
+    lines = [
+        b"caching latents.\n",
+        b"100%|##########| 10/10 [00:01<00:00, 8.12it/s]\r",
+        b"epoch 1/2\n",
+        b"steps:  50%|#####     | 5/10 [00:10<00:10,  2.00s/it, avr_loss=0.0842]\r",
+    ]
+    captured_args: list[str] = []
+
+    def _write_tmp_output():
+        for cmd_arg in captured_args:
+            if cmd_arg.startswith("--output_name="):
+                out_name = cmd_arg.split("=", 1)[1]
+                (env_dirs["lora_dir"] / f"{out_name}.safetensors").write_bytes(b"ok")
+
+    fake_proc = _make_fake_process(lines, returncode=0, on_wait=_write_tmp_output)
+
+    async def _fake_exec(*args, **kwargs):
+        captured_args.extend(str(a) for a in args)
+        return fake_proc
+
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=_fake_exec):
+        client = TestClient(trainer_app.app)
+        res = client.post("/train", json=_make_payload())
+
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    progress_events = [e for e in events if e.get("type") == "progress"]
+    assert len(progress_events) == 1
+    assert progress_events[0]["epoch"] == 1
+    assert progress_events[0]["step"] == 5
+
+
+def test_train_emits_training_failed_with_stderr_tail(env_dirs):
+    lines = [
+        b"Loading model...\n",
+        b"RuntimeError: invalid tensor shape\n",
+    ]
+    fake_proc = _make_fake_process(lines, returncode=1)
+
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=AsyncMock(return_value=fake_proc)):
+        client = TestClient(trainer_app.app)
+        res = client.post("/train", json=_make_payload())
+
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    assert events[-1]["type"] == "error"
+    assert events[-1]["code"] == "TRAINING_FAILED"
+    assert "RuntimeError: invalid tensor shape" in events[-1]["message"]

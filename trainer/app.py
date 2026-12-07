@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, AsyncIterator, Literal
@@ -69,7 +70,7 @@ class TrainRequest(BaseModel):
 
 
 def _env_path(name: str, default: str) -> Path:
-    return Path(os.environ.get(name, default))
+    return Path(os.environ.get(name, "").strip() or default)
 
 
 def _resolve_python_bin(sd_scripts_dir: Path) -> str:
@@ -110,7 +111,7 @@ async def _terminate_proc_tree(proc: Any) -> None:
         return
     try:
         await asyncio.wait_for(proc.wait(), timeout=2.0)
-    except (asyncio.TimeoutError, TypeError):
+    except asyncio.TimeoutError:
         try:
             proc.kill()
         except ProcessLookupError:
@@ -186,6 +187,7 @@ async def train(req: TrainRequest):
         tmp_name = f"__tmp_{job_id}"
         tmp_output = lora_dir / f"{tmp_name}.safetensors"
         job_work_dir = work_dir / job_id
+        proc: Any = None
 
         try:
             try:
@@ -213,7 +215,8 @@ async def train(req: TrainRequest):
             yield _sse({"type": "stage", "stage": "staging_dataset"})
 
             try:
-                train_data_dir = stage_kohya_dataset(
+                train_data_dir = await asyncio.to_thread(
+                    stage_kohya_dataset,
                     work_dir=work_dir,
                     job_id=job_id,
                     trigger_word=req.triggerWord,
@@ -265,13 +268,14 @@ async def train(req: TrainRequest):
             emitted_training = False
             training_start: float | None = None
             oom_detected = False
-            last_error_line = ""
+            oom_line = ""
+            recent_logs: deque[str] = deque(maxlen=10)
 
             if proc.stdout is not None:
                 async for line in _iter_proc_lines(proc.stdout):
                     if is_cuda_oom(line):
                         oom_detected = True
-                        last_error_line = line
+                        oom_line = line
 
                     if "caching latents" in line.lower() and not emitted_caching:
                         emitted_caching = True
@@ -287,29 +291,37 @@ async def train(req: TrainRequest):
 
                     progress = parse_tqdm_progress(line)
                     if progress is not None:
-                        if not emitted_training:
-                            emitted_training = True
-                            yield _sse({"type": "stage", "stage": "training"})
-                        if training_start is None:
-                            training_start = time.monotonic()
-                        elapsed_sec = int(time.monotonic() - training_start)
-                        step = progress["step"]
-                        total_steps = progress["totalSteps"]
-                        eta_sec = (
-                            int(elapsed_sec * (total_steps - step) / step)
-                            if step > 0 and total_steps >= step
-                            else 0
+                        is_training_bar = (
+                            emitted_training
+                            or "steps:" in line.lower()
+                            or "loss" in progress
                         )
-                        yield _sse({
-                            "type": "progress",
-                            "epoch": current_epoch,
-                            "totalEpochs": total_epochs,
-                            "step": step,
-                            "totalSteps": total_steps,
-                            "loss": progress.get("loss"),
-                            "elapsedSec": elapsed_sec,
-                            "etaSec": eta_sec,
-                        })
+                        if is_training_bar and not (emitted_caching and not emitted_training and "steps:" not in line.lower() and "loss" not in progress):
+                            if not emitted_training:
+                                emitted_training = True
+                                yield _sse({"type": "stage", "stage": "training"})
+                            if training_start is None:
+                                training_start = time.monotonic()
+                            elapsed_sec = int(time.monotonic() - training_start)
+                            step = progress["step"]
+                            total_steps = progress["totalSteps"]
+                            eta_sec = (
+                                int(elapsed_sec * (total_steps - step) / step)
+                                if step > 0 and total_steps >= step
+                                else 0
+                            )
+                            yield _sse({
+                                "type": "progress",
+                                "epoch": current_epoch,
+                                "totalEpochs": total_epochs,
+                                "step": step,
+                                "totalSteps": total_steps,
+                                "loss": progress.get("loss"),
+                                "elapsedSec": elapsed_sec,
+                                "etaSec": eta_sec,
+                            })
+                    else:
+                        recent_logs.append(line)
 
             returncode = await proc.wait()
 
@@ -319,7 +331,11 @@ async def train(req: TrainRequest):
 
             if returncode != 0:
                 code = "CUDA_OOM" if oom_detected else "TRAINING_FAILED"
-                message = last_error_line or f"sd-scripts exited with code {returncode}"
+                message = (
+                    oom_line
+                    if oom_detected and oom_line
+                    else ("\n".join(recent_logs) or f"sd-scripts exited with code {returncode}")
+                )
                 yield _sse({"type": "error", "code": code, "message": message})
                 return
 
@@ -340,6 +356,14 @@ async def train(req: TrainRequest):
                 "triggerWord": req.triggerWord,
             })
         finally:
+            if proc is not None and proc.returncode is None:
+                try:
+                    await asyncio.shield(_terminate_proc_tree(proc))
+                except BaseException:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
             _state.active_proc = None
             _state.cancel_requested = False
             _state.busy = False
