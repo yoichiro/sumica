@@ -1,0 +1,250 @@
+import asyncio
+import base64
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+import trainer.app as trainer_app
+
+PNG_1X1_B64 = base64.b64encode(
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00"
+    b"\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+).decode("ascii")
+
+
+def _parse_sse_events(body: str) -> list[dict]:
+    events = []
+    for chunk in body.split("\n\n"):
+        line = chunk.strip()
+        if line.startswith("data: "):
+            events.append(json.loads(line[len("data: "):]))
+    return events
+
+
+def _make_payload(**overrides) -> dict:
+    payload = {
+        "loraName": "my_heroine_v1",
+        "architecture": "sdxl",
+        "baseModel": "animagine-xl-3.1.safetensors",
+        "triggerWord": "my_heroine",
+        "overwrite": False,
+        "params": {
+            "resolution": 1024,
+            "networkDim": 32,
+            "networkAlpha": 16,
+            "repeats": 10,
+            "epochs": 2,
+            "learningRate": 0.0001,
+            "optimizer": "Adafactor",
+            "mixedPrecision": "bf16",
+        },
+        "images": [
+            {"image": f"data:image/png;base64,{PNG_1X1_B64}", "caption": "1girl, smile"}
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+@pytest.fixture
+def env_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    models_dir = tmp_path / "models"
+    lora_dir = tmp_path / "loras"
+    work_dir = tmp_path / "work"
+    sd_scripts_dir = tmp_path / "sd-scripts"
+    models_dir.mkdir()
+    lora_dir.mkdir()
+    work_dir.mkdir()
+    sd_scripts_dir.mkdir()
+    (sd_scripts_dir / "train_network.py").write_text("# stub", encoding="utf-8")
+    (sd_scripts_dir / "sdxl_train_network.py").write_text("# stub", encoding="utf-8")
+    (models_dir / "animagine-xl-3.1.safetensors").write_bytes(b"ckpt")
+
+    monkeypatch.setenv("SD_MODELS_DIR", str(models_dir))
+    monkeypatch.setenv("SD_LORA_OUTPUT_DIR", str(lora_dir))
+    monkeypatch.setenv("TRAINER_WORK_DIR", str(work_dir))
+    monkeypatch.setenv("SD_SCRIPTS_DIR", str(sd_scripts_dir))
+    monkeypatch.setenv("SD_SCRIPTS_PYTHON", "python")
+
+    trainer_app._state.busy = False
+    trainer_app._state.cancel_requested = False
+    trainer_app._state.active_proc = None
+
+    return {
+        "models_dir": models_dir,
+        "lora_dir": lora_dir,
+        "work_dir": work_dir,
+        "sd_scripts_dir": sd_scripts_dir,
+    }
+
+
+def test_health_endpoint(env_dirs):
+    client = TestClient(trainer_app.app)
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "busy": False, "sdScriptsReady": True}
+
+
+def test_cancel_endpoint_sets_flag_and_terminates_proc(env_dirs):
+    mock_proc = MagicMock()
+    mock_proc.pid = 12345
+    mock_proc.returncode = None
+    mock_proc.terminate = MagicMock()
+    trainer_app._state.active_proc = mock_proc
+
+    client = TestClient(trainer_app.app)
+    res = client.post("/cancel")
+    assert res.status_code == 200
+    assert res.json() == {"success": True}
+    assert trainer_app._state.cancel_requested is True
+    mock_proc.terminate.assert_called_once()
+
+
+def test_train_returns_409_when_busy(env_dirs):
+    trainer_app._state.busy = True
+    client = TestClient(trainer_app.app)
+    res = client.post("/train", json=_make_payload())
+    assert res.status_code == 409
+
+
+def test_train_emits_invalid_request_for_bad_lora_name(env_dirs):
+    client = TestClient(trainer_app.app)
+    res = client.post("/train", json=_make_payload(loraName="../evil"))
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    assert events[-1]["type"] == "error"
+    assert events[-1]["code"] == "INVALID_REQUEST"
+
+
+def test_train_emits_lora_exists_when_overwrite_false(env_dirs):
+    (env_dirs["lora_dir"] / "my_heroine_v1.safetensors").write_bytes(b"existing")
+    client = TestClient(trainer_app.app)
+    res = client.post("/train", json=_make_payload(overwrite=False))
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    assert events[-1]["type"] == "error"
+    assert events[-1]["code"] == "LORA_EXISTS"
+
+
+def test_train_emits_checkpoint_not_found(env_dirs):
+    client = TestClient(trainer_app.app)
+    res = client.post("/train", json=_make_payload(baseModel="missing.safetensors"))
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    assert events[-1]["type"] == "error"
+    assert events[-1]["code"] == "CHECKPOINT_NOT_FOUND"
+
+
+def _make_fake_process(lines: list[bytes], returncode: int = 0, on_wait=None):
+    proc = MagicMock()
+    proc.pid = 9999
+    proc.returncode = None
+
+    async def _readline_gen():
+        for line in lines:
+            yield line
+
+    gen = _readline_gen()
+
+    async def readline():
+        try:
+            return await gen.__anext__()
+        except StopAsyncIteration:
+            return b""
+
+    stdout = MagicMock()
+    stdout.readline = readline
+    proc.stdout = stdout
+
+    async def wait():
+        if on_wait is not None:
+            on_wait()
+        proc.returncode = returncode
+        return returncode
+
+    proc.wait = wait
+    proc.terminate = MagicMock()
+    proc.kill = MagicMock()
+    return proc
+
+
+def test_train_emits_cuda_oom_error(env_dirs):
+    lines = [
+        b"caching latents\n",
+        b"torch.cuda.OutOfMemoryError: CUDA out of memory.\n",
+    ]
+    fake_proc = _make_fake_process(lines, returncode=1)
+
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=AsyncMock(return_value=fake_proc)):
+        client = TestClient(trainer_app.app)
+        res = client.post("/train", json=_make_payload())
+
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    assert any(e.get("type") == "stage" and e.get("stage") == "caching_latents" for e in events)
+    assert events[-1]["type"] == "error"
+    assert events[-1]["code"] == "CUDA_OOM"
+    assert list(env_dirs["work_dir"].iterdir()) == []
+
+
+def test_train_happy_path_progress_atomic_rename_and_cleanup(env_dirs):
+    lines = [
+        b"caching latents...\n",
+        b"epoch 1/2\n",
+        b"steps:  50%|#####     | 5/10 [00:10<00:10,  2.00s/it, avr_loss=0.0842]\n",
+        b"epoch 2/2\n",
+        b"steps: 100%|##########| 10/10 [00:20<00:00,  2.00s/it, avr_loss=0.0510]\n",
+    ]
+
+    def _write_tmp_output():
+        # Simulate sd-scripts writing __tmp_<job_id>.safetensors
+        for cmd_arg in captured_args:
+            if cmd_arg.startswith("--output_name="):
+                out_name = cmd_arg.split("=", 1)[1]
+                (env_dirs["lora_dir"] / f"{out_name}.safetensors").write_bytes(b"trained-lora")
+
+    captured_args: list[str] = []
+    fake_proc = _make_fake_process(lines, returncode=0, on_wait=_write_tmp_output)
+
+    async def _fake_exec(*args, **kwargs):
+        captured_args.extend(str(a) for a in args)
+        return fake_proc
+
+    with patch("trainer.app.asyncio.create_subprocess_exec", new=_fake_exec):
+        client = TestClient(trainer_app.app)
+        res = client.post("/train", json=_make_payload())
+
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    stages = [e["stage"] for e in events if e.get("type") == "stage"]
+    assert "staging_dataset" in stages
+    assert "caching_latents" in stages
+    assert "training" in stages
+
+    progress_events = [e for e in events if e.get("type") == "progress"]
+    assert len(progress_events) == 2
+    assert progress_events[0]["epoch"] == 1
+    assert progress_events[0]["totalEpochs"] == 2
+    assert progress_events[0]["step"] == 5
+    assert progress_events[0]["totalSteps"] == 10
+    assert progress_events[0]["loss"] == pytest.approx(0.0842)
+    assert isinstance(progress_events[0]["elapsedSec"], int)
+    assert isinstance(progress_events[0]["etaSec"], int)
+
+    assert events[-1] == {
+        "type": "done",
+        "loraName": "my_heroine_v1",
+        "filename": "my_heroine_v1.safetensors",
+        "architecture": "sdxl",
+        "triggerWord": "my_heroine",
+    }
+
+    final_file = env_dirs["lora_dir"] / "my_heroine_v1.safetensors"
+    assert final_file.is_file()
+    assert final_file.read_bytes() == b"trained-lora"
+    assert not any(p.name.startswith("__tmp_") for p in env_dirs["lora_dir"].iterdir())
+    assert list(env_dirs["work_dir"].iterdir()) == []
