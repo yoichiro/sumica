@@ -136,7 +136,7 @@ export function LoraTrainPanel({
         <span
           style={{
             fontSize: '11px',
-            color: loraName.length > 0 && !validName ? '#f87171' : 'var(--text-muted)',
+            color: loraName.length > 0 && !validName ? 'var(--danger)' : 'var(--text-muted)',
           }}
         >
           {t.loraTrain.loraNameHint}

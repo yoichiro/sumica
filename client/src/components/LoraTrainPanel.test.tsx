@@ -5,10 +5,11 @@ import { LoraDatasetPanel, type LoraDatasetItem } from './LoraDatasetPanel';
 import type { LoraTrainParams } from '../utils/loraPresets';
 import { t } from '../i18n';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('LoraTrainPanel', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
   const baseProps = {
     loraName: 'my_heroine_v1',
     setLoraName: vi.fn(),
@@ -337,5 +338,28 @@ describe('LoraDatasetPanel', () => {
     );
     expect(screen.getByText(t.loraTrain.autoCaptionAll)).toBeDisabled();
     expect(screen.getByText(t.loraTrain.clearDataset)).toBeDisabled();
+  });
+
+  it('handles drag-and-drop file upload via onDrop', () => {
+    const onUploadFiles = vi.fn();
+    render(
+      <LoraDatasetPanel
+        items={[]}
+        interrogateModel="deepdanbooru"
+        setInterrogateModel={vi.fn()}
+        disabled={false}
+        onUploadFiles={onUploadFiles}
+        onUpdateCaption={vi.fn()}
+        onRemoveItem={vi.fn()}
+        onClearAll={vi.fn()}
+        onAutoCaptionOne={vi.fn()}
+        onAutoCaptionEmpty={vi.fn()}
+      />
+    );
+    const file = new File(['png'], 'dropped.png', { type: 'image/png' });
+    fireEvent.drop(screen.getByText(t.loraTrain.dropzoneText), {
+      dataTransfer: { files: [file] },
+    });
+    expect(onUploadFiles).toHaveBeenCalledWith([file]);
   });
 });
