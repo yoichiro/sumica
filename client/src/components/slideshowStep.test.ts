@@ -2,13 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { nextSlideshowIndex } from './slideshowStep';
 
 describe('nextSlideshowIndex', () => {
-  it('advances by 1 in sequential mode', () => {
-    expect(nextSlideshowIndex(0, 5, false)).toBe(1);
-    expect(nextSlideshowIndex(3, 5, false)).toBe(4);
+  it('steps backward by 1 in sequential mode (older to newer)', () => {
+    expect(nextSlideshowIndex(4, 5, false)).toBe(3);
+    expect(nextSlideshowIndex(1, 5, false)).toBe(0);
   });
 
-  it('wraps to the first index at the end in sequential mode', () => {
-    expect(nextSlideshowIndex(4, 5, false)).toBe(0);
+  it('wraps from the first (newest) index to the last (oldest) index in sequential mode', () => {
+    expect(nextSlideshowIndex(0, 5, false)).toBe(4);
   });
 
   it('returns the current index unchanged when totalCount <= 1', () => {

@@ -947,8 +947,9 @@ function App() {
   // would otherwise cut a video off mid-playback. The `lightboxIndex` dep
   // means any manual ← / → click resets the timer for free (effect cleans up
   // + re-runs with the new index); the `lightboxMeta` dep does the same when
-  // the user navigates between an image and a video. Sequential mode wraps at
-  // the end; random mode uses the same rejection-free draw as randomizeLightbox.
+  // the user navigates between an image and a video. Sequential mode moves
+  // from older to newer (index - 1) and wraps from newest to oldest; random
+  // mode uses the same rejection-free draw as randomizeLightbox.
   useEffect(() => {
     if (!slideshowPlaying) return;
     if (lightboxIndex < 0 || displayedHistory.length < 2) return;
